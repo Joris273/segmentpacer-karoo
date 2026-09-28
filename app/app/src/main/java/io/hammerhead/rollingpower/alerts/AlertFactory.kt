@@ -1,0 +1,138 @@
+package io.hammerhead.rollingpower.alerts
+
+import android.content.Context
+import io.hammerhead.karooext.models.InRideAlert
+import io.hammerhead.karooext.models.PlayBeepPattern
+import io.hammerhead.rollingpower.R
+import io.hammerhead.rollingpower.model.GelType
+
+/**
+ * Baut die In-Ride-Meldungen für Trinken und Verpflegung.
+ *
+ * Liegt bewusst außerhalb des Extension-Service, weil die Einstell-Screens dieselben
+ * Meldungen zum Ausprobieren erzeugen. Würde jede Seite ihre eigene Variante bauen, wichen
+ * Testmeldung und echte Meldung früher oder später voneinander ab.
+ *
+ * Wichtig: `backgroundColor` und `textColor` von [InRideAlert] sind im SDK mit `@ColorRes`
+ * annotiert — hier gehören Ressourcen-IDs hin, keine ARGB-Werte.
+ */
+object AlertFactory {
+
+    /*
+     * Tonmuster.
+     *
+     * Die erste Fassung (zweimal 880 Hz und ein 420 ms langer 1046-Hz-Ton) war im Fahrtest
+     * schlicht unangenehm: hohe Frequenzen, gleicher Ton wiederholt, zu lang. Ersetzt durch
+     * musikalische Intervalle im C-Dur-Dreiklang, tiefer und kürzer:
+     *
+     *   Trinken  C5 -> G5   (Quinte aufwärts, zwei Töne)
+     *   Gel      C5 -> E5 -> G5  (aufsteigend)
+     *   Koffein  G5 -> E5 -> C5  (dieselben Töne absteigend)
+     *
+     * Aufsteigend gegen absteigend ist beim Fahren wesentlich sicherer zu unterscheiden als
+     * "drei Töne gegen vier" — man muss nicht zählen, sondern hört die Richtung.
+     * Lautstärke lässt sich über PlayBeepPattern nicht steuern, nur Tonhöhe und Dauer.
+     */
+    private const val C5 = 523
+    private const val E5 = 659
+    private const val G5 = 784
+
+    val BEEP_DRINK = listOf(
+        PlayBeepPattern.Tone(C5, 140),
+        PlayBeepPattern.Tone(null, 60),
+        PlayBeepPattern.Tone(G5, 200)
+    )
+
+    private val BEEP_GEL_NORMAL = listOf(
+        PlayBeepPattern.Tone(C5, 120),
+        PlayBeepPattern.Tone(null, 50),
+        PlayBeepPattern.Tone(E5, 120),
+        PlayBeepPattern.Tone(null, 50),
+        PlayBeepPattern.Tone(G5, 180)
+    )
+
+    private val BEEP_GEL_CAFFEINE = listOf(
+        PlayBeepPattern.Tone(G5, 120),
+        PlayBeepPattern.Tone(null, 50),
+        PlayBeepPattern.Tone(E5, 120),
+        PlayBeepPattern.Tone(null, 50),
+        PlayBeepPattern.Tone(C5, 180)
+    )
+
+    /**
+     * W′-Warnung: zwei tiefe, gleiche Töne.
+     *
+     * Bewusst anders als Trinken (aufwärts) und Gel (auf-/absteigend): Diese Meldung sagt
+     * „nimm Tempo raus“ und soll beim Fahren ohne Hinsehen unterscheidbar sein.
+     */
+    private const val G4 = 392
+
+    val BEEP_W_PRIME = listOf(
+        PlayBeepPattern.Tone(G4, 180),
+        PlayBeepPattern.Tone(null, 70),
+        PlayBeepPattern.Tone(G4, 180)
+    )
+
+    fun beepForGel(type: GelType): List<PlayBeepPattern.Tone> =
+        if (type == GelType.CAFFEINE) BEEP_GEL_CAFFEINE else BEEP_GEL_NORMAL
+
+    fun wPrimeLow(
+        context: Context,
+        id: String,
+        floorPercent: Int,
+        alertSeconds: Int
+    ): InRideAlert = InRideAlert(
+        id = id,
+        icon = R.drawable.ic_alert_wprime,
+        title = context.getString(R.string.alert_wprime_title),
+        detail = context.getString(R.string.alert_wprime_detail_fmt, floorPercent),
+        autoDismissMs = alertSeconds.toLong() * 1000L,
+        backgroundColor = R.color.alert_wprime_bg,
+        textColor = R.color.alert_text
+    )
+
+    fun drink(
+        context: Context,
+        id: String,
+        rideMinutes: Int,
+        alertSeconds: Int
+    ): InRideAlert = InRideAlert(
+        id = id,
+        icon = R.drawable.ic_alert_drink,
+        title = context.getString(R.string.alert_drink_title),
+        detail = context.getString(R.string.alert_drink_detail_fmt, rideMinutes),
+        autoDismissMs = alertSeconds.toLong() * 1000L,
+        backgroundColor = R.color.alert_drink_bg,
+        textColor = R.color.alert_text
+    )
+
+    fun gel(
+        context: Context,
+        id: String,
+        type: GelType,
+        where: String,
+        skippedCount: Int,
+        alertSeconds: Int
+    ): InRideAlert {
+        val caffeine = type == GelType.CAFFEINE
+        return InRideAlert(
+            id = id,
+            icon = if (caffeine) R.drawable.ic_alert_gel_caffeine else R.drawable.ic_alert_gel_normal,
+            title = context.getString(
+                if (caffeine) R.string.alert_gel_caffeine_title else R.string.alert_gel_normal_title
+            ),
+            detail = if (skippedCount > 0) {
+                context.getString(R.string.alert_gel_detail_skipped_fmt, where, skippedCount)
+            } else {
+                context.getString(R.string.alert_gel_detail_fmt, where)
+            },
+            autoDismissMs = alertSeconds.toLong() * 1000L,
+            backgroundColor = if (caffeine) {
+                R.color.alert_gel_caffeine_bg
+            } else {
+                R.color.alert_gel_normal_bg
+            },
+            textColor = R.color.alert_text
+        )
+    }
+}

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Eigener Header statt des Karoo-Headers: `ViewConfig.viewSize` meldet die Feldgröße
+  INKLUSIVE des Karoo-Headers, ohne preiszugeben, wie viel davon er belegt. Mit eigenem
+  Header ist die Höhenrechnung in TargetViewLayout deterministisch.
+
+  Die Schriftgrößen hier sind nur Rückfallwerte — zur Laufzeit setzt sie TargetViewLayout
+  anhand der tatsächlichen Feldgröße. Feste Größen hatten im Fahrtest die Zielwatt unten
+  abgeschnitten.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/container_target_power"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="1dp"
+    android:background="@color/status_gray">
+
+    <!--
+      Die Kopfzeile ist zugleich das Tap-Ziel fuer die Einstellungen: volle Feldbreite und
+      zusaetzlicher Innenabstand, damit sie sich auch unterwegs treffen laesst. Bewusst NUR
+      diese Zeile - ein Tap-Handler auf dem ganzen Container verschluckt den langen Druck,
+      mit dem sich das Datenfeld austauschen laesst.
+    -->
+    <TextView
+        android:id="@+id/tv_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/field_header_target"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:textColor="#EEFFFFFF"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:includeFontPadding="false" />
+
+    <!--
+      Nimmt den gesamten Rest unter der Kopfzeile ein; die Zahl sitzt darin UNTEN.
+      Am Gerät ausgemessen: Genau das macht das native Leistungsfeld - die Ziffern enden
+      buendig am unteren Feldrand, und der leere Raum fuer Unterlaengen (den Ziffern nicht
+      haben) faellt einfach weg. Zentriert man stattdessen, kostet dieser Leerraum oben und
+      unten Platz, und die Zahl wird sichtbar kleiner als im Nachbarfeld.
+    -->
+    <TextView
+        android:id="@+id/tv_target_watts"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:text="---"
+        android:textSize="34sp"
+        android:textColor="#FFFFFF"
+        android:gravity="bottom|center_horizontal"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
+
+    <TextView
+        android:id="@+id/tv_sub_info"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFF"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
+
+    <TextView
+        android:id="@+id/tv_segment_info"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="11sp"
+        android:textColor="#CCFFFFFF"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false" />
+
+</LinearLayout>

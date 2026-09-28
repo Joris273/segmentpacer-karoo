@@ -1,0 +1,35 @@
+# --- Geheimnisse und rechnerspezifische Dateien (nie einchecken) ---
+local.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+
+# --- Android / Gradle ---
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+.idea/
+*.iml
+
+# --- Python / Planer ---
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.spec
+.venv/
+venv/
+
+# --- Protokolle und eigene Pläne ---
+*.log
+planer/plans/
+
+# --- System ---
+.DS_Store
+Thumbs.db

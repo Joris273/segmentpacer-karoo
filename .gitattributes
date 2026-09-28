@@ -1,0 +1,6 @@
+# Zeilenenden im Repository einheitlich (LF); Shell-Skript muss LF behalten.
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jar binary

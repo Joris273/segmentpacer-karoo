@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ScrollView aussen: ohne sie beschneidet der AlertDialog den Inhalt, sobald er hoeher als
+  der verfuegbare Platz ist — auf dem Karoo-Display wurde dadurch der Koffein-Eintrag unten
+  abgeschnitten.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface_dark"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/tv_point_dialog_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dialog_add_point_title"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:id="@+id/tv_point_distance_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Distanz (km):"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary" />
+
+        <EditText
+            android:id="@+id/et_point_distance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:inputType="numberDecimal"
+            android:digits="0123456789.,"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:background="#2E2E2E"
+            android:padding="10dp"
+            android:layout_marginBottom="14dp"
+            android:hint="10.0" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/label_gel_type"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary" />
+
+        <RadioGroup
+            android:id="@+id/rg_gel_type"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1E1E1E"
+            android:padding="8dp"
+            android:layout_marginTop="6dp">
+
+            <!--
+              wrap_content + minHeight statt fester Hoehe: die Touch-Flaeche bleibt gross
+              genug fuer Handschuhe, aber umbrechender Text wird nicht mehr beschnitten.
+            -->
+            <RadioButton
+                android:id="@+id/rb_gel_normal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/gel_type_normal"
+                android:textColor="@color/text_primary"
+                android:buttonTint="@color/accent_orange"
+                android:textSize="14sp" />
+
+            <RadioButton
+                android:id="@+id/rb_gel_caffeine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/gel_type_caffeine"
+                android:textColor="@color/text_primary"
+                android:buttonTint="@color/accent_orange"
+                android:textSize="14sp" />
+        </RadioGroup>
+
+    </LinearLayout>
+</ScrollView>

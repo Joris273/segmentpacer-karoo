@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:layout_marginBottom="10dp"
+    android:background="@color/surface_variant_dark">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/tv_plan_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Radmarathon"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:breakStrategy="simple"
+            android:hyphenationFrequency="none"
+            android:textColor="@color/text_primary" />
+
+        <!--
+          Umbenennen sitzt beim Namen und nicht in der Aktionszeile: Drei Buttons
+          nebeneinander brachen auf 480 px Breite schon einmal mitten im Wort um.
+        -->
+        <Button
+            android:id="@+id/btn_rename_plan"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:layout_marginStart="6dp"
+            android:text="✎"
+            android:textSize="18sp"
+            android:textColor="@color/text_primary"
+            android:backgroundTint="#424242"
+            android:contentDescription="@string/btn_rename_plan" />
+    </LinearLayout>
+
+    <!--
+      Eigene Zeile statt neben dem Namen: Zusammen mit dem Stift liess sie dem Namen zu
+      wenig Breite, "Radmarathon" brach mitten im Wort um.
+    -->
+    <TextView
+        android:id="@+id/tv_plan_active"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/plan_active_marker"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/accent_green"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tv_plan_summary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="3 Segmente · 2 Verpflegung"
+        android:textSize="12sp"
+        android:textColor="@color/text_secondary"
+        android:layout_marginTop="2dp" />
+
+    <TextView
+        android:id="@+id/tv_plan_date"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary" />
+
+    <!--
+      Zwei Reihen statt drei Buttons nebeneinander: Auf 480px Displaybreite brach der Text
+      sonst mitten im Wort um ("Aktivier/en"). Loeschen steht bewusst unten allein, damit
+      es nicht versehentlich neben den harmlosen Aktionen getroffen wird.
+    -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="10dp">
+
+        <Button
+            android:id="@+id/btn_activate_plan"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="44dp"
+            android:text="@string/btn_activate"
+            android:textAllCaps="false"
+            android:textSize="14sp"
+            android:padding="0dp"
+            android:textColor="#000000"
+            android:backgroundTint="@color/accent_green"
+            android:layout_marginEnd="8dp" />
+
+        <Button
+            android:id="@+id/btn_edit_plan"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="44dp"
+            android:text="@string/btn_edit_plan"
+            android:textAllCaps="false"
+            android:textSize="14sp"
+            android:padding="0dp"
+            android:textColor="@color/text_primary"
+            android:backgroundTint="#424242" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/btn_delete_plan"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="44dp"
+        android:text="@string/btn_delete"
+        android:textAllCaps="false"
+        android:textSize="14sp"
+        android:padding="0dp"
+        android:textColor="@color/text_primary"
+        android:backgroundTint="@color/status_red"
+        android:layout_marginTop="8dp" />
+
+</LinearLayout>

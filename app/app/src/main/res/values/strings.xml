@@ -1,0 +1,229 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SegmentPacer</string>
+    <string name="settings_title">Pacing &amp; Metriken</string>
+
+    <!-- Data Fields -->
+    <string name="data_type_rolling_power_name">Rolling Power</string>
+    <string name="data_type_rolling_power_desc">Gleitender Leistungsdurchschnitt (zeitbasiert)</string>
+    <string name="data_type_target_power_name">Target Power</string>
+    <string name="data_type_target_power_desc">Zielwatt-Pacing mit farbiger Hysterese</string>
+    <string name="data_type_wprime_name">W′ Reserve</string>
+    <string name="data_type_wprime_desc">Verbleibende anaerobe Kapazität in Prozent, farbig</string>
+    <string name="power_unit">W</string>
+
+    <!-- Ride-Feld -->
+    <!-- Das Zahnrad zeigt an, dass die Kopfzeile antippbar ist und die Einstellungen oeffnet. -->
+    <string name="field_header_target">⚙ TARGET PWR W</string>
+    <string name="field_no_value">---</string>
+    <!--
+      Ohne Einheit: "220 W" war bei voller Schriftgröße zu breit für ein halbes Feld und
+      wurde zu "220…" gekürzt. Die Einheit steht in der Kopfzeile — wie in den nativen
+      Karoo-Leistungsfeldern, die ebenfalls nur die Zahl zeigen.
+    -->
+    <string name="field_watts_fmt">%1$d</string>
+    <string name="field_no_sensor">Kein Signal</string>
+    <string name="diagnostics_enabled">Testmodus: ausführliches Protokoll</string>
+    <string name="diagnostics_hint">Schreibt jede Sekunde alle Rechenwerte in files/logs/diagnostics.log. Ändert nichts an Anzeige oder Rechnung. Nur zum Testen – für den normalen Betrieb ausschalten.</string>
+    <!-- Sensor liefert, aber der Rolling-Schnitt umfasst noch zu wenige Sekunden zum Werten. -->
+    <string name="field_collecting">Schnitt läuft an</string>
+    <string name="field_paused">Pausiert</string>
+    <string name="field_auto_paused">Auto-Pause</string>
+    <string name="field_no_segment">Kein Segment • Setup ⚙</string>
+    <string name="field_ride_inactive">Tour inaktiv • Setup ⚙</string>
+    <string name="field_waiting">Warte auf Daten • Setup ⚙</string>
+    <string name="field_distance_fmt">Distanz: %1$s (%2$s)</string>
+    <string name="field_segment_fmt">Segment: %1$s (%2$s)</string>
+    <string name="field_skip_offset">[%1$s]</string>
+
+    <!-- W′-Feld -->
+    <string name="field_header_wprime">⚙ W′ RESERVE %</string>
+    <string name="field_percent_fmt">%1$d %%</string>
+    <string name="field_wprime_missing_setup">CP fehlt • Setup ⚙</string>
+    <string name="field_wprime_model_fmt">W′ %1$s kJ · CP %2$d W</string>
+
+    <!-- Athleten-Einstellungen -->
+    <string name="athlete_title">Athletenwerte (W′)</string>
+    <string name="athlete_hint">Diese Werte gehören zu dir, nicht zum Rennen: Sie bleiben beim Wechsel des Plans unverändert. CP ist die Leistung, die du dauerhaft halten kannst; W′ ist der Vorrat darüber hinaus. Beide Felder leer lassen heißt: keine W′-Berechnung.</string>
+    <string name="label_critical_power">Critical Power CP (W):</string>
+    <string name="hint_critical_power">z. B. 295</string>
+    <string name="label_w_prime">W′ Kapazität (kJ):</string>
+    <string name="hint_w_prime">z. B. 18,5</string>
+    <string name="athlete_summary_fmt">Damit hältst du %1$d W rechnerisch %2$d:%3$02d min durch.</string>
+    <string name="athlete_summary_missing">Ohne beide Werte bleibt das W′-Feld leer.</string>
+    <string name="section_w_prime_model">Erholungsmodell</string>
+    <string name="model_skiba_ode">Skiba 2015 — Standard für Echtzeit</string>
+    <string name="model_skiba_2012">Skiba 2012 — feste Zeitkonstante</string>
+    <string name="model_bartram">Bartram 2018 — schnellere Erholung, gut Trainierte</string>
+    <string name="wprime_alerts_enabled">Warnen, wenn W′ die Segmentgrenze unterschreitet</string>
+    <string name="wprime_sound_enabled">Warnton</string>
+    <string name="btn_open_athlete">⚡ Athletenwerte</string>
+    <string name="error_invalid_critical_power_fmt">CP muss zwischen %1$d und %2$d W liegen.</string>
+    <string name="error_invalid_w_prime_fmt">W′ muss zwischen %1$d und %2$d kJ liegen.</string>
+    <!--
+      Einfaches Prozentzeichen: Diese beiden Texte werden direkt angezeigt (Layout bzw.
+      getString ohne Argumente). Mit "%%" stand im Dialog wörtlich "%%" auf dem Schirm.
+    -->
+    <string name="error_invalid_wprime_floor">W′-Untergrenze muss zwischen 1 und 100 % liegen (oder leer bleiben).</string>
+    <string name="label_wprime_floor">W′-Untergrenze in % (optional):</string>
+    <string name="hint_wprime_floor">leer = aus</string>
+    <string name="alert_wprime_title">W′ niedrig</string>
+    <string name="alert_wprime_detail_fmt">Unter %1$d %% — Tempo raus</string>
+    <string name="segment_floor_fmt">W′ mindestens %1$d %%</string>
+
+    <!-- Distanz-Basis im Feld -->
+    <string name="basis_route">Route</string>
+    <string name="basis_route_hold">Route ⏸</string>
+    <string name="basis_route_pending">Route ⌛</string>
+    <!-- Karoo meldet "am Ziel", obwohl die Strecke nicht gefahren sein kann: Tacho-Schätzung. -->
+    <string name="basis_route_estimated">Route ≈</string>
+    <string name="basis_off_route">Off-Route</string>
+    <string name="basis_route_changed">Route neu</string>
+    <string name="basis_route_reversed">Route rückwärts</string>
+    <string name="field_route_reversed">Route rückwärts – Plan aus</string>
+    <string name="basis_ride">Tour</string>
+    <string name="basis_ride_fallback">Tour-Fallback</string>
+
+    <!-- Bonus-Actions auf dem Ride-Screen -->
+    <string name="bonus_open_settings">⚙ Pacing-Einstellungen</string>
+    <string name="bonus_segment_next">Segment vor</string>
+    <string name="bonus_segment_previous">Segment zurück</string>
+    <string name="bonus_segment_reanchor">Skip zurücksetzen</string>
+
+    <!-- Settings UI -->
+    <string name="section_rolling_window">Fenster der Rolling Power</string>
+    <string name="section_reference_metric">Womit wird die Vorgabe verglichen?</string>
+    <string name="metric_rolling_power">Rolling Power — ruhig, zieht beim Segmentwechsel nach</string>
+    <string name="metric_3s_power">3s Power — reagiert sofort, wie das Karoo-Feld</string>
+    <string name="metric_segment_rolling">Rolling ab Segmentbeginn — ruhig, startet an jeder Segmentgrenze neu</string>
+    <string name="metric_hint">Das Fenster unten gilt nur für die beiden Rolling-Varianten. „Ab Segmentbeginn“ mittelt erst seit der letzten Segmentgrenze und wächst dann bis zur Fensterlänge — so ist die Farbe im neuen Segment sofort brauchbar und wird danach ruhig.</string>
+    <string name="section_distance_basis">Distanz-Berechnung (Pacing-Basis)</string>
+    <string name="dist_basis_ride">Tour-Distanz (Tacho-km ab Start)</string>
+    <string name="dist_basis_route">Routen-Distanz (Strecken-km auf Map)</string>
+    <string name="dist_basis_hint">Bei Routen-Distanz zählt der Fortschritt entlang des GPX-Tracks. Ohne geladene Route greift automatisch der Tacho-Fallback. Verlässt du die Route, wird das aktuelle Segment gehalten und beim Wiedereinstieg auf den dortigen Streckenkilometer neu ausgerichtet.</string>
+    <string name="section_tolerances">Toleranzen &amp; Hysterese</string>
+    <string name="label_upper_tolerance">Obere Toleranz (+W):</string>
+    <string name="label_lower_tolerance">Untere Toleranz (-W):</string>
+    <string name="label_debounce">Zeitpuffer / Debounce (s):</string>
+    <string name="section_segments">Pacing-Segmente (Distanzbasiert)</string>
+    <string name="btn_add_segment">+ Segment hinzufügen</string>
+    <string name="btn_save_settings">Speichern</string>
+    <string name="dialog_add_segment_title">Neues Segment</string>
+    <!-- Kurz halten: Zweizeilig kostet den Platz, den die W′-Untergrenze unten braucht. -->
+    <string name="dialog_edit_segment_title">Segment</string>
+    <string name="hint_start_km">Start (z. B. 0.0)</string>
+    <string name="hint_end_km">Ende (z. B. 15.0)</string>
+    <string name="hint_target_watts">Ziel-Watt (z. B. 220)</string>
+
+    <!-- Segment-Liste -->
+    <string name="segment_range_fmt">%1$s</string>
+    <string name="segment_target_fmt">Ziel: %1$d W</string>
+    <string name="label_start_unit_fmt">Start (%1$s):</string>
+    <string name="label_end_unit_fmt">Ende (%1$s):</string>
+
+    <!-- Validierung &amp; Dialoge -->
+    <string name="error_invalid_start">Start-Distanz ist keine gültige Zahl.</string>
+    <string name="error_invalid_end">End-Distanz ist keine gültige Zahl.</string>
+    <string name="error_invalid_watts">Ziel-Watt ist keine gültige Zahl.</string>
+    <string name="error_end_before_start">Ende muss größer als Start sein.</string>
+    <string name="warn_overlap_fmt">Überlappung: %1$s und %2$s</string>
+    <string name="warn_gap_fmt">Lücke zwischen %1$s und %2$s — dort gibt es keine Vorgabe.</string>
+    <string name="warn_title">Segmentplan prüfen</string>
+    <string name="warn_save_anyway">Trotzdem speichern</string>
+    <string name="btn_cancel">Abbrechen</string>
+    <string name="btn_ok">OK</string>
+    <string name="discard_title">Änderungen verwerfen?</string>
+    <string name="discard_message">Deine Änderungen wurden noch nicht gespeichert.</string>
+    <string name="discard_confirm">Verwerfen</string>
+    <string name="settings_saved">Einstellungen gespeichert</string>
+
+    <!-- In-Ride-Meldungen -->
+    <string name="alert_drink_title">Trinken!</string>
+    <string name="alert_drink_detail_fmt">Nach %1$d min Fahrzeit</string>
+    <string name="alert_gel_normal_title">Gel: Normal</string>
+    <string name="alert_gel_caffeine_title">Gel: Koffein</string>
+    <string name="alert_gel_detail_fmt">bei %1$s</string>
+    <string name="alert_gel_detail_skipped_fmt">bei %1$s — %2$d übersprungen</string>
+
+    <!-- Einstiegspunkte im Hauptscreen -->
+    <string name="section_reminders">Erinnerungen</string>
+    <!-- Kurz halten: auf dem schmalen Karoo-Display bricht laengerer Text um. -->
+    <string name="btn_open_hydration">💧 Trinken</string>
+    <string name="btn_open_nutrition">🍫 Ernährung</string>
+    <string name="btn_open_plans">📋 Pläne</string>
+
+    <!-- Plan-Bibliothek -->
+    <string name="plans_title">Pläne</string>
+    <string name="plans_howto">„Bearbeiten“ aktiviert einen Plan und öffnet die Einstellungen. Alles, was du dort speicherst — Segmente, Trinken, Verpflegung —, landet automatisch in diesem Plan. ✎ benennt ihn um.</string>
+    <string name="btn_edit_plan">Bearbeiten</string>
+    <string name="plan_edit_hint_fmt">„%1$s“ ist aktiv — Änderungen werden automatisch im Plan gesichert.</string>
+    <string name="plans_hint_fmt">Ablage: %1$s\nDateien lassen sich per USB mit dem PC-Tool austauschen. Achtung: Beim Deinstallieren der App wird dieser Ordner mitgelöscht.</string>
+    <string name="plans_empty">Noch keine Pläne. Mit „+ Neuer Plan“ legst du den ersten an.</string>
+    <string name="btn_new_plan">+ Neuer Plan</string>
+    <string name="dialog_new_plan_title">Neuer Plan</string>
+    <string name="label_plan_name">Name:</string>
+    <string name="plan_start_empty">Leer beginnen</string>
+    <string name="plan_start_copy">Aktuellen Stand kopieren</string>
+    <string name="btn_create_plan">Anlegen</string>
+    <string name="plan_created_fmt">„%1$s“ angelegt und aktiv</string>
+    <string name="btn_rename_plan">Umbenennen</string>
+    <string name="dialog_rename_plan_title">Plan umbenennen</string>
+    <string name="plan_renamed_fmt">Umbenannt in „%1$s“</string>
+    <string name="error_plan_name_taken_fmt">Es gibt schon einen Plan „%1$s“.</string>
+    <string name="plan_sync_failed_fmt">Gespeichert, aber der Plan konnte nicht aktualisiert werden: %1$s</string>
+    <string name="active_plan_fmt">Plan: %1$s  ›</string>
+    <string name="active_plan_none">Kein Plan aktiv — Änderungen werden in keinem Plan gesichert  ›</string>
+    <string name="plan_active_marker">● aktiv</string>
+    <string name="plan_summary_fmt">%1$d Segmente · %2$d Verpflegung</string>
+    <string name="plan_broken_fmt">Nicht lesbar: %1$s</string>
+    <string name="btn_activate">Aktivieren</string>
+    <string name="hint_plan_name">z. B. Radmarathon Mai</string>
+    <string name="error_plan_name_empty">Bitte einen Namen eingeben.</string>
+    <string name="plan_activated_fmt">„%1$s“ ist jetzt aktiv</string>
+    <string name="plan_deleted_fmt">„%1$s“ gelöscht</string>
+    <string name="plan_delete_title">Plan löschen?</string>
+    <string name="plan_delete_message_fmt">„%1$s“ wird unwiderruflich vom Karoo entfernt.</string>
+    <string name="plan_activate_title">Plan aktivieren?</string>
+    <string name="plan_activate_message_fmt">„%1$s“ ersetzt die aktuellen Einstellungen — Segmente, Toleranzen, Trinken und Verpflegung. Gehören sie zu keinem Plan, gehen sie verloren.</string>
+    <string name="plan_load_failed_fmt">Plan konnte nicht geladen werden: %1$s</string>
+    <string name="plan_save_failed_fmt">Plan konnte nicht gesichert werden: %1$s</string>
+
+    <!-- Trink-Einstellungen -->
+    <string name="hydration_title">Trink-Erinnerung</string>
+    <string name="hydration_enabled">Trink-Erinnerung aktiv</string>
+    <string name="hydration_interval_label">Intervall (Minuten Fahrzeit):</string>
+    <string name="hydration_hint">Gezählt wird die reine Fahrzeit — Pausen und Auto-Pause zählen nicht mit.</string>
+    <string name="alert_seconds_label">Meldung sichtbar (Sekunden):</string>
+    <string name="sound_enabled">Signalton</string>
+    <string name="btn_test_alert">🔔 Meldung testen</string>
+    <string name="btn_test_gel_normal">🔔 Test: Normal-Gel</string>
+    <string name="btn_test_gel_caffeine">🔔 Test: Koffein-Gel</string>
+    <string name="test_alert_sent">Meldung gesendet</string>
+    <string name="test_alert_failed">Keine Verbindung zum Karoo-System</string>
+    <!--
+      Bewusst genau formuliert: am Geraet geprueft, dass Karoo InRideAlert ausschliesslich
+      waehrend einer laufenden Fahrt einblendet. Der Signalton kommt dagegen sofort.
+    -->
+    <string name="test_alert_hint">Der Signalton kommt sofort. Die Meldung selbst blendet Karoo nur während einer laufenden Fahrt ein — starte dafür eine Fahrt und tippe dann erneut.</string>
+    <string name="error_invalid_interval_fmt">Intervall muss zwischen %1$d und %2$d Minuten liegen.</string>
+    <string name="error_invalid_alert_seconds_fmt">Anzeigedauer muss zwischen %1$d und %2$d Sekunden liegen.</string>
+
+    <!-- Ernährungs-Einstellungen -->
+    <string name="nutrition_title">Ernährungsstrategie</string>
+    <string name="nutrition_enabled">Verpflegungs-Meldungen aktiv</string>
+    <string name="nutrition_hint">Die Punkte nutzen dieselbe Distanzbasis wie das Pacing. Verlässt du die Route, pausiert die Auslösung; nach dem Wiedereinstieg wird ein übersprungener Punkt einmalig nachgeholt.</string>
+    <string name="section_nutrition_points">Verpflegungspunkte</string>
+    <string name="btn_add_nutrition_point">+ Punkt hinzufügen</string>
+    <string name="dialog_add_point_title">Neuer Verpflegungspunkt</string>
+    <string name="dialog_edit_point_title">Punkt bearbeiten</string>
+    <string name="label_point_distance_fmt">Distanz (%1$s):</string>
+    <string name="label_gel_type">Gel-Typ:</string>
+    <string name="gel_type_normal">Normal</string>
+    <string name="gel_type_caffeine">Koffein</string>
+    <string name="error_invalid_distance">Distanz ist keine gültige Zahl.</string>
+    <string name="error_negative_distance">Distanz darf nicht negativ sein.</string>
+    <string name="error_duplicate_distance">An dieser Distanz gibt es bereits einen Punkt.</string>
+    <string name="point_summary_fmt">%1$s</string>
+    <string name="btn_delete">Löschen</string>
+    <string name="btn_edit">Edit</string>
+</resources>

@@ -1,0 +1,122 @@
+package io.hammerhead.rollingpower.pacing
+
+import io.hammerhead.rollingpower.model.AppSettings
+import io.hammerhead.rollingpower.model.AthleteSettings
+import java.util.Locale
+
+/**
+ * Eine Zeile des Testmodus: alle Rechenwerte eines Ticks.
+ *
+ * Gedacht zum maschinellen Nachrechnen — deshalb `schlüssel=wert`, durch Leerzeichen getrennt,
+ * immer mit Dezimalpunkt ([Locale.ROOT]) und `-` für "kein Wert". Wird nur gebaut, wenn der
+ * Testmodus an ist; im Normalbetrieb entsteht davon nichts.
+ */
+data class TickTrace(
+    /** I = keine Fahrt, R = Aufzeichnung, P = Pause, A = Auto-Pause. */
+    val ride: Char,
+    val rideTimeSeconds: Long?,
+    val rideTimeSource: String,
+    val powerRaw: Double?,
+    val power3s: Double?,
+    /** Der Wert, der in diesem Tick in den Rolling-Puffer ging, oder `null`. */
+    val bufferSample: Double?,
+    val windowClockMillis: Long,
+    val rolling: Double?,
+    val rollingCount: Int,
+    val segmentRolling: Double?,
+    val windowRestart: Boolean,
+    val km: Double,
+    val source: String,
+    val settled: Boolean,
+    val offRoute: Boolean,
+    val tachoMeters: Double,
+    val distanceToDestination: Double?,
+    val rejoin: Double?,
+    val segmentIndex: Int?,
+    val targetWatts: Int?,
+    val skipOffset: Int,
+    val reference: Double?,
+    val candidate: String,
+    val color: String,
+    val wPrimeInput: Double?,
+    val wPrimeDeltaSeconds: Double?,
+    val wPrimeJoule: Double?,
+    val wPrimePercent: Double?,
+    val depleting: Boolean,
+    val hydrationIndex: Long?,
+    val nutritionFired: Int
+) {
+    fun toLine(): String = StringBuilder(320)
+        .kv("ride", ride.toString())
+        .kv("rt", rideTimeSeconds?.toString())
+        .kv("rtSrc", rideTimeSource)
+        .kv("p", num(powerRaw, 1))
+        .kv("p3", num(power3s, 1))
+        .kv("buf", num(bufferSample, 1))
+        .kv("win", num(windowClockMillis / 1000.0, 1))
+        .kv("roll", num(rolling, 1))
+        .kv("n", rollingCount.toString())
+        .kv("segRoll", num(segmentRolling, 1))
+        .kv("restart", flag(windowRestart))
+        .kv("km", num(km, 3))
+        .kv("src", source)
+        .kv("settled", flag(settled))
+        .kv("off", flag(offRoute))
+        .kv("tacho", num(tachoMeters, 0))
+        .kv("dtd", num(distanceToDestination, 0))
+        .kv("rejoin", num(rejoin, 0))
+        .kv("seg", segmentIndex?.toString())
+        .kv("tgt", targetWatts?.toString())
+        .kv("skip", skipOffset.toString())
+        .kv("ref", num(reference, 1))
+        .kv("cand", candidate)
+        .kv("color", color)
+        .kv("wIn", num(wPrimeInput, 1))
+        .kv("dt", num(wPrimeDeltaSeconds, 3))
+        .kv("wJ", num(wPrimeJoule, 1))
+        .kv("wPct", num(wPrimePercent, 2))
+        .kv("dep", flag(depleting))
+        .kv("hydIdx", hydrationIndex?.toString())
+        .kv("nutFired", nutritionFired.toString())
+        .toString()
+        .trimEnd()
+
+    companion object {
+        /**
+         * Kopfzeile: womit gerechnet wird. Steht vor jedem Abschnitt, damit sich die Sekundenzeilen
+         * ohne Blick in die Einstellungen nachrechnen lassen — auch das W′-Modell steht hier.
+         */
+        fun header(version: String, athlete: AthleteSettings, settings: AppSettings): String {
+            val segments = settings.segments.joinToString(",") { s ->
+                "${num(s.startKm, 3)}-${num(s.endKm, 3)}:${s.targetWatts}" +
+                    (s.wPrimeFloorPercent?.let { "/w$it" } ?: "")
+            }
+            return StringBuilder(256)
+                .append("HEAD ")
+                .kv("version", version)
+                .kv("cp", athlete.criticalPowerWatts.toString())
+                .kv("w0", athlete.wPrimeJoule.toString())
+                .kv("model", athlete.model.name)
+                .kv("wAlerts", flag(athlete.alertsEnabled))
+                .kv("window", settings.rollingWindowSeconds.toString())
+                .kv("metric", settings.referenceMetric.name)
+                .kv("basis", settings.distanceBasis.name)
+                .kv("tolUp", settings.upperToleranceWatts.toString())
+                .kv("tolDown", settings.lowerToleranceWatts.toString())
+                .kv("debounce", settings.debounceSeconds.toString())
+                .kv("hyd", if (settings.hydration.enabled) "${settings.hydration.intervalMinutes}min" else "off")
+                .kv("nut", if (settings.nutrition.enabled) "${settings.nutrition.points.size}pts" else "off")
+                .kv("segments", segments.ifEmpty { null })
+                .toString()
+                .trimEnd()
+        }
+
+        private fun StringBuilder.kv(key: String, value: String?): StringBuilder =
+            append(key).append('=').append(value ?: "-").append(' ')
+
+        private fun flag(value: Boolean): String = if (value) "1" else "0"
+
+        private fun num(value: Double?, decimals: Int): String? =
+            value?.let { String.format(Locale.ROOT, "%.${decimals}f", it) }
+    }
+}

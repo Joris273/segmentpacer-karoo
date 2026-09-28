@@ -1,0 +1,4 @@
+# SegmentPacer Planer — mit diesen Versionen gebaut und getestet (Python 3.12.10).
+customtkinter==6.0.0
+pytest==9.1.1
+pyinstaller==6.22.3

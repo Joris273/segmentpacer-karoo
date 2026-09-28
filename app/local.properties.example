@@ -1,0 +1,5 @@
+# Vorlage: nach local.properties kopieren und anpassen. local.properties wird nicht eingecheckt.
+sdk.dir=C\:\\Users\\<name>\\Android\\sdk
+# Optional, nur fuer signierte Release-Builds: Datei AUSSERHALB des Repos mit
+# karoo.keystore, karoo.keystore.password, karoo.key.alias, karoo.key.password
+#karoo.signing.file=C\:\\Pfad\\ausserhalb\\des\\repos\\signing.properties
