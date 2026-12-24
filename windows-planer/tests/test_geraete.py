@@ -6,13 +6,14 @@ from karoo_plan_tool.geraete import (
     AppStand,
     GeraetStatus,
     app_hinweis,
+    ist_aktuell,
     meldung_ohne_ziel,
     version_tupel,
     waehle,
 )
 
-APP = AppStand("1.1")
-ALT = AppStand("1.0")
+APP = AppStand("2.0")
+ALT = AppStand("1.1")
 
 
 def karoo(serial="K1", app=APP, state="device", model="Karoo3"):
@@ -97,14 +98,17 @@ def test_version_tupel(text, erwartet):
 def test_aeltere_app_bekommt_hinweis():
     hinweis = app_hinweis(ALT)
     assert hinweis is not None
-    assert "1.0" in hinweis
-    assert "Übertragen bleibt möglich" in hinweis
+    assert "1.1" in hinweis and "2.0" in hinweis
+    assert "Pläne lassen sich weiter übertragen" in hinweis
+    assert not ist_aktuell(ALT)
 
 
 def test_aktuelle_app_bekommt_keinen_hinweis():
     assert app_hinweis(APP) is None
-    assert app_hinweis(AppStand("1.2")) is None
+    assert app_hinweis(AppStand("2.0.1")) is None
+    assert app_hinweis(AppStand("10.0")) is None
 
 
 def test_unbekannte_version_bekommt_keinen_hinweis():
     assert app_hinweis(AppStand(None)) is None
+    assert ist_aktuell(AppStand(None))

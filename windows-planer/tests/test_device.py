@@ -9,14 +9,19 @@ import pytest
 
 from karoo_plan_tool.device import (
     ACTIVE_FILE,
+    ACTIVATE_ACTION,
     EXPORT_ACTION,
+    EXPORT_PROFILE_ACTION,
     LOG_DIR,
     PLANS_DIR,
+    PROFILE_FILE,
+    SET_PROFILE_ACTION,
     UNLINKED_ID,
     Adb,
     AdbError,
 )
 from karoo_plan_tool.plan import Plan, Segment, Settings
+from karoo_plan_tool.profil import Profil
 
 
 class FakeKaroo(Adb):
@@ -203,3 +208,63 @@ def test_diagnoseprotokoll_wird_zusammengesetzt_und_fehlend_gemeldet():
     karoo.files[f"{LOG_DIR}/diagnostics.1.log"] = "alt\n"
     karoo.files[f"{LOG_DIR}/diagnostics.log"] = "neu\n"
     assert karoo.fetch_trace_log() == "alt\nneu\n"
+
+
+# ------------------------------------------------------------ Profil
+
+
+def _aktionen(karoo: FakeKaroo) -> list[str]:
+    return [shlex.split(" ".join(call))[6] for call in karoo.calls if call[:3] == ["shell", "am", "broadcast"]]
+
+
+def test_profil_wird_vollstaendig_abgelegt_und_dann_uebernommen():
+    karoo = FakeKaroo(broadcast_answer="OK: Profil übernommen")
+    profil = Profil(cp=250, gewicht=72.5, flaschen=2, flasche_kh=60)
+    karoo.push_profile(profil)
+
+    assert Profil.from_json(karoo.files[PROFILE_FILE]) == profil
+    assert not any(name.endswith(".part") for name in karoo.files)
+    assert _aktionen(karoo) == [SET_PROFILE_ACTION]
+    # Erst die geprüfte Datei an ihrem Platz, dann der Auftrag an die App.
+    befehle = [" ".join(call) for call in karoo.calls]
+    assert befehle.index(next(b for b in befehle if "mv -f" in b)) < len(befehle) - 1
+
+
+def test_beschaedigte_uebertragung_wird_nie_uebernommen():
+    karoo = FakeKaroo(corrupt=True)
+    with pytest.raises(AdbError, match="Prüfsumme"):
+        karoo.push_profile(Profil(cp=250))
+    assert _aktionen(karoo) == []
+    assert PROFILE_FILE not in karoo.files
+
+
+def test_profil_lesen_schreibt_die_app_erst_ihren_stand():
+    karoo = FakeKaroo(broadcast_answer="OK: Profil geschrieben")
+    karoo.files[PROFILE_FILE] = Profil(cp=250).to_json()
+    assert karoo.export_profile() == Profil(cp=250)
+    assert _aktionen(karoo) == [EXPORT_PROFILE_ACTION]
+
+
+@pytest.mark.parametrize("aufruf", [lambda k: k.push_profile(Profil()), lambda k: k.export_profile()])
+def test_alte_app_antwortet_nicht_auf_profil(aufruf):
+    with pytest.raises(AdbError, match="ab Version 2.0"):
+        aufruf(FakeKaroo(broadcast_answer=None))
+
+
+def test_ablehnung_der_app_und_kaputte_datei_werden_gemeldet():
+    with pytest.raises(AdbError, match="CP muss zwischen"):
+        FakeKaroo(broadcast_answer="FEHLER: CP muss zwischen 50 und 600 liegen").push_profile(Profil())
+    karoo = FakeKaroo()
+    karoo.files[PROFILE_FILE] = "{"
+    with pytest.raises(AdbError, match="nicht lesbar"):
+        karoo.export_profile()
+
+
+def test_umbenennen_laesst_den_modus_in_ruhe():
+    karoo = FakeKaroo(broadcast_answer="OK: Neu")
+    karoo.activate_plan("p1", modus_behalten=True)
+    karoo.activate_plan("p1")
+    erster, zweiter = (shlex.split(" ".join(call)) for call in karoo.calls)
+    assert erster[6] == ACTIVATE_ACTION
+    assert erster[7:] == ["--es", "planId", "p1", "--ez", "keepMode", "true"]
+    assert zweiter[7:] == ["--es", "planId", "p1"]

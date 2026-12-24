@@ -1,4 +1,4 @@
-# Baut SegmentPacer-Planer-1.1.exe (PC-Tool zu SegmentPacer).
+# Baut SegmentPacer-Planer-2.0.exe (PC-Tool zu SegmentPacer).
 #
 # --onefile   : eine einzelne exe, nichts zu installieren
 # --windowed  : keine Konsole im Hintergrund
@@ -24,7 +24,7 @@ Write-Host "Baue exe..." -ForegroundColor Cyan
     --windowed `
     --collect-data customtkinter `
     --exclude-module numpy `
-    --name SegmentPacer-Planer-1.1 `
+    --name SegmentPacer-Planer-2.0 `
     --distpath dist `
     --workpath build `
     --specpath build `
@@ -32,6 +32,6 @@ Write-Host "Baue exe..." -ForegroundColor Cyan
     main.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller fehlgeschlagen" }
 
-$exe = Join-Path $PSScriptRoot "dist\SegmentPacer-Planer-1.1.exe"
+$exe = Join-Path $PSScriptRoot "dist\SegmentPacer-Planer-2.0.exe"
 Write-Host ""
 Write-Host "Fertig: $exe" -ForegroundColor Green

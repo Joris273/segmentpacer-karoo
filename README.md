@@ -1,20 +1,23 @@
 # SegmentPacer
 
-**Watt-Pacing nach Streckensegmenten für den Hammerhead Karoo**, mit W′-Reserve,
-ruhigem Rolling-Power-Wert sowie Trink- und Gel-Erinnerungen. Dazu gibt es einen PC-Planer zum
-Bearbeiten und Übertragen der Pläne.
+**Live-Pacing und Verpflegung für den Hammerhead Karoo.** Aus dem Höhenprofil deiner Route und deinen
+Leistungswerten rechnet die App laufend aus, wie viel Watt du bis zur Kuppe oder bis ins Ziel fahren kannst.
+Sie zeigt deine W′-Reserve und meldet nach deinem Verbrauch, wann du trinken und ein Gel nehmen solltest.
+Dazu gibt es einen PC-Planer für Windows.
 
 <p>
-  <img src="docs/screenshots/datenseite.png" width="240" alt="Datenseite mit Target Power und W′ Reserve">
-  <img src="docs/screenshots/einstellungen.png" width="240" alt="Einstellungen">
-  <img src="docs/screenshots/plaene.png" width="240" alt="Plan-Bibliothek">
+  <img src="docs/screenshots/datenseite.png" width="240" alt="Datenseite mit Wattvorgabe und W′ Reserve im Zeitfahren">
+  <img src="docs/screenshots/verpflegung.png" width="240" alt="Meldung: Koffein-Gel, dazu die Leistung, die allein bis ins Ziel geht">
+  <img src="docs/screenshots/hauptmenue.png" width="240" alt="Hauptmenü mit geladener Strecke, Profil und Verpflegung">
 </p>
 
-> **English summary:** SegmentPacer is a Karoo extension for **segment-based power pacing**. You
-> define target watts per section of your route. A colour-coded data field shows whether you are
-> on target (green), too hard (red) or too easy (orange). It also shows your **W′ balance**
-> (Skiba / Bartram models) and a rolling-power average, and it sends drink and gel reminders. A
-> Windows tool lets you edit plans on the PC and push them to the Karoo via adb.
+> **English summary:** SegmentPacer is a Karoo extension for **live power pacing and fuelling**. It reads the
+> elevation profile of the loaded route and continuously computes the power you can sustain, based on your
+> critical power, W′ and weight. For uphill time trials it shows a **target that empties your reserve exactly at
+> the finish**. For road races it shows a **ceiling** for each climb and for going solo to the finish. The model
+> covers two-phase W′ recovery, altitude and fatigue. **Drink and gel alerts** follow your actual energy use
+> instead of a fixed interval. Fixed plans with target watts per segment still work, and a Windows tool edits
+> your profile, fuelling and plans.
 > **The app UI is German only.** Download the APK from the
 > [latest release](https://github.com/Joris273/segmentpacer-karoo/releases/latest).
 > Tested on Karoo 3. Not affiliated with Hammerhead/SRAM.
@@ -23,26 +26,20 @@ Bearbeiten und Übertragen der Pläne.
 
 ## Funktionen
 
-- **Target Power:** große Zielwatt-Zahl je Segment. Die Hintergrundfarbe zeigt, ob du im
-  Zielbereich liegst (Toleranz und Entprellung einstellbar).
-- **Vergleichswert wählbar:** 3-s-Leistung, Rolling Power oder „Rolling ab Segmentbeginn“.
-- **W′ Reserve:** verbleibende anaerobe Kapazität in Prozent nach Skiba (Differentialmodell),
-  Skiba 2012 oder Bartram 2018. Warnung, wenn sie in einem Segment unter eine Grenze fällt, danach
-  noch einmal bei 50 % und 25 %. Formeln, Quellen und Grenzen:
-  [docs/Rechengrundlagen.md](docs/Rechengrundlagen.md).
-- **Routen-Distanz:** Das Pacing folgt dem Fortschritt auf der geladenen Route. Auf Umleitungen und
-  im Tunnel läuft der Kilometer weiter, beim Wiedereinstieg gilt wieder die Route.
-  Rundkurse, die Startaufstellung vor dem Routenbeginn und falsche „0 m bis zum Ziel“-Meldungen
-  des Karoo sind berücksichtigt.
-- **Pausen:** Nach einem Ampelstopp läuft der Schnitt nahtlos weiter, nach einer langen Pause
-  beginnt er neu.
-- **Erinnerungen:** Trinken nach reiner Fahrzeit, Gels an festen Kilometern (normal oder Koffein).
-  Gleichzeitig fällige Meldungen kommen nacheinander, ein Gel wird einmal wiederholt.
-- **Absturz oder Neustart:** Die App macht an derselben Stelle weiter, mit W′, Trink-Takt und
-  erledigten Gels.
-- **Plan-Bibliothek** am Karoo und **SegmentPacer Planer** für Windows.
-- **Testmodus:** schreibt jede Sekunde alle Rechenwerte in ein Protokoll. Mit den Skripten in
-  `windows-planer/tools` lassen sich W′ und Rolling Power unabhängig nachrechnen.
+- **Vorgabe aus der Strecke:** Die App sucht die höchste Leistung, mit der deine Reserve reicht, und rechnet
+  alle 10 bis 20 Sekunden neu. Warst du zu schnell, sinkt die Zahl. Hast du gespart, steigt sie.
+- **Zeitfahren und Rennen:** Die App erkennt an der Strecke, was gefragt ist. Im Zeitfahren zeigt sie eine
+  Vorgabe, im Rennen eine Obergrenze bis zur Kuppe oder allein bis ins Ziel. Vor jedem längeren Anstieg sagt
+  sie an, was dort geht.
+- **W′ Reserve:** verbleibende Kraft über der Schwelle in Prozent, mit Höhe über dem Meer, Ermüdung und
+  zweiphasiger Erholung. Formeln, Quellen und Grenzen: [docs/Rechengrundlagen.md](docs/Rechengrundlagen.md).
+- **Trinken und Gels:** Du trägst ein, was du dabei hast. Wann etwas dran ist, folgt aus deinem laufenden
+  Verbrauch, der Dauer der Fahrt und der Strecke. Koffein kommt spät, in schnellen Abfahrten kommt nichts.
+- **Fester Plan:** Zielwatt je Abschnitt mit eigenen Trink- und Gel-Erinnerungen, wie in Version 1.
+- **Robust im Rennen:** Umleitung, Tunnel, Ausfall des Leistungsmessers, Absturz und Neustart des Karoo sind
+  berücksichtigt und am Gerät geprüft. Danach geht es an derselben Stelle weiter.
+- **SegmentPacer Planer** für Windows: Profil, Verpflegung und feste Pläne am PC bearbeiten und übertragen.
+- **Testmodus:** schreibt jede Sekunde alle Rechenwerte in ein Protokoll zum Nachrechnen.
 
 ## Installation
 
@@ -50,12 +47,12 @@ Die neueste APK findest du unter **[Releases](https://github.com/Joris273/segmen
 
 - **Karoo 3, per Handy:** Drücke lange auf diesen Link, wähle „Teilen“ und dann
   „Hammerhead Companion App“, danach am Karoo auf „Installieren“ tippen:
-  `https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-1.1.apk`
-- **Per PC (Karoo 2/3):** USB-Debugging einschalten, dann `adb install -r SegmentPacer-1.1.apk`.
+  `https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-2.0.apk`
+- **Per PC (Karoo 2/3):** USB-Debugging einschalten, dann `adb install -r SegmentPacer-2.0.apk`.
 
-Danach legst du die Felder „Target Power“, „W′ Reserve“ und „Rolling Power“ auf eine Datenseite.
-Anschließend trägst du die Athletenwerte (CP, W′) ein und legst einen Plan an. Die ausführliche
-Anleitung steht in **[docs/Anleitung.md](docs/Anleitung.md)**.
+Danach legst du die Felder „Target Power“ und „W′ Reserve“ auf eine Datenseite, trägst im Profil CP, W′ und
+Gewicht ein und lädst eine Route. Die ausführliche Anleitung steht in
+**[docs/Anleitung.md](docs/Anleitung.md)**.
 
 ## Entwicklung
 
@@ -64,15 +61,17 @@ Bauen, Testen, Signieren, Aufbau des Codes und Eigenheiten des Karoo-SDK:
 
 - `karoo-app/`: Android-Extension (Kotlin, [karoo-ext](https://github.com/hammerheadnav/karoo-ext) 1.1.9)
 - `windows-planer/`: SegmentPacer Planer (Python 3.12, CustomTkinter)
-- `planformat/`: gemeinsames Planformat mit Schema, Beispielplan und Vertragsfällen, gegen die
+- `planformat/`: gemeinsame Formate für Pläne und Profil mit Schema, Beispielen und Vertragsfällen, gegen die
   App und Planer getestet werden
+- `referenz/`: unabhängige Nachrechnung der Live-Rechnung in Python, aus der die Goldwerte der Tests stammen
 
 Die Kotlin-Pakete heißen aus historischen Gründen noch `io.hammerhead.rollingpower`. Die App ist
 als `de.segmentpacer.karoo` installiert.
 
 ## Hinweise
 
-- Privates Projekt, **nicht von Hammerhead/SRAM**. Nutzung auf eigene Verantwortung.
+- Privates Projekt, **nicht von Hammerhead/SRAM**. Nutzung auf eigene Verantwortung. Vorgaben und Meldungen
+  sind Vorschläge und kein medizinischer Rat.
 - Werte von Extensions landen nicht in der FIT-Datei der Fahrt, das legt der Karoo fest.
 - Fehler und Ideen bitte als [Issue](https://github.com/Joris273/segmentpacer-karoo/issues)
   melden. Das Fahrtprotokoll (Planer → „Fahrtprotokoll speichern“) hilft bei der Fehlersuche.

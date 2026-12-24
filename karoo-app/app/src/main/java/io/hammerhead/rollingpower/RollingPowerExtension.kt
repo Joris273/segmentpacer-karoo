@@ -13,6 +13,7 @@ import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.internal.Emitter
 import io.hammerhead.karooext.internal.ViewEmitter
+import io.hammerhead.karooext.models.ActiveRideProfile
 import io.hammerhead.karooext.models.DataPoint
 import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.InRideAlert
@@ -28,12 +29,19 @@ import io.hammerhead.karooext.models.UpdateNumericConfig
 import io.hammerhead.karooext.models.UserProfile
 import io.hammerhead.karooext.models.ViewConfig
 import io.hammerhead.rollingpower.alerts.AlertFactory
+import io.hammerhead.rollingpower.alerts.LiveTexts
 import io.hammerhead.rollingpower.data.DiagnosticsLog
 import io.hammerhead.rollingpower.data.SettingsManager
+import io.hammerhead.rollingpower.live.Course
+import io.hammerhead.rollingpower.live.FuelSupply
+import io.hammerhead.rollingpower.live.LiveEvent
+import io.hammerhead.rollingpower.live.LiveOutput
+import io.hammerhead.rollingpower.live.LiveStyle
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.AthleteSettings
 import io.hammerhead.rollingpower.model.DistanceBasis
 import io.hammerhead.rollingpower.model.GelType
+import io.hammerhead.rollingpower.model.PacingMode
 import io.hammerhead.rollingpower.model.PacingSegment
 import io.hammerhead.rollingpower.model.ReferenceMetric
 import io.hammerhead.rollingpower.model.TargetStatusColor
@@ -68,6 +76,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -83,6 +92,8 @@ import kotlin.math.roundToInt
  *    Zuweisung dauert, gehört auf den Tick-Thread ([serviceScope]).
  *  - **Der Tick-Thread** besitzt [engine] allein. Sämtliche Logikobjekte liegen gekapselt in
  *    [PacingEngine] (rein, Android-frei, ohne Synchronisation).
+ *  - **Der Rechen-Thread** ([solverExecutor]) bekommt fertige Aufgaben mit eigenen Kopien und legt
+ *    ein unveränderliches Ergebnis ab. Er fasst weder [engine] noch Felder dieser Klasse an.
  */
 class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) {
 
@@ -112,15 +123,23 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val skipOffset: Int,
         val sensorOnline: Boolean,
         val openReminder: PacingEngine.OpenReminder?,
-        val diagnosticsActive: Boolean
+        val diagnosticsActive: Boolean,
+        /** `null` mit festem Plan. */
+        val live: LiveOutput?,
+        val automatic: Boolean
     )
 
     private data class WPrimeRenderSnapshot(
         val percent: Double?,
         val inputWatts: Double?,
         val signalMissing: Boolean,
-        val diagnosticsActive: Boolean
+        val diagnosticsActive: Boolean,
+        val live: LiveOutput?,
+        val automatic: Boolean
     )
+
+    /** Höhenprofil der Route, wie der Karoo es liefert. */
+    private data class RouteProfile(val meters: Double, val elevation: String)
 
     /** Kompakte Live-Übersicht für `SettingsActivity` (In-Prozess-Brücke ohne zusätzliches IPC). */
     data class LiveStatus(
@@ -130,7 +149,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val offRoute: Boolean,
         val activeSegment: PacingSegment?,
         val skipOffset: Int,
-        val wPrimePercent: Double?
+        val wPrimePercent: Double?,
+        val mode: PacingMode,
+        val live: LiveOutput?
     )
 
     companion object {
@@ -168,6 +189,12 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         /** Unveränderte Zahlenfelder werden in diesem Abstand trotzdem erneut gesendet. */
         private const val NUMERIC_REPUBLISH_MS = 10_000L
 
+        /** Ab dieser Dauer steht eine Live-Rechnung im Protokoll. */
+        private const val SLOW_SOLVE_MS = 250L
+
+        /** Verbrauch eines großen Antritts, für die Anzeige im W′-Feld. */
+        private const val ATTACK_JOULE = 2_300.0
+
         /** Vorlauf der Testmeldung: Zeit, um von den Einstellungen auf die Fahrtseite zu wechseln. */
         const val TEST_ALERT_DELAY_MS = 5_000L
 
@@ -177,6 +204,17 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
 
         @Volatile
         private var activeExtension: RollingPowerExtension? = null
+
+        private val openScreens = AtomicInteger(0)
+
+        /**
+         * Solange ein Einstell-Screen offen ist, läuft der Sekundentakt auch ohne Fahrt und ohne
+         * sichtbares Feld: Das Menü zeigt, was zur geladenen Strecke herauskommt.
+         */
+        fun onSettingsScreen(open: Boolean) {
+            openScreens.addAndGet(if (open) 1 else -1)
+            if (open) activeExtension?.requestTick()
+        }
 
         /** Löst eine Segment-Aktion aus `SettingsActivity` direkt auf dem laufenden Service aus. */
         fun dispatchLiveAction(actionId: String): Boolean {
@@ -223,8 +261,13 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     /** D4: weckt den Tick-Loop, wenn er wegen Leerlauf schläft. */
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
 
+    /** Sucht die Live-Vorgabe, damit der Sekundentakt nie darauf wartet. */
+    private val solverExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "live-solver").apply { isDaemon = true }
+    }
+
     // --- Reine, Android-freie Pacing-Engine (gehört ausschließlich dem Tick-Thread) ---
-    private val engine = PacingEngine()
+    private val engine = PacingEngine(worker = ::solveInBackground)
 
     /**
      * Fahrtstatus aus Sicht des Tick-Threads. Wechselt erst zusammen mit dem Zustand der Engine —
@@ -303,6 +346,15 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     @Volatile private var cachedAthlete: AthleteSettings = AthleteSettings()
     @Volatile private var cachedSettings: AppSettings = AppSettings()
     @Volatile private var gelRepeatEnabled: Boolean = true
+    @Volatile private var cachedMode: PacingMode = PacingMode.AUTO
+    @Volatile private var cachedSupply: FuelSupply? = null
+    @Volatile private var fuelSoundEnabled: Boolean = true
+
+    /** Gewicht aus dem Karoo-Profil, falls in der App keines eingetragen ist. */
+    @Volatile private var karooWeightKg: Double? = null
+
+    /** Das aktive Fahrprofil ist für drinnen: Die Höhe der Strecke senkt die CP dann nicht. */
+    @Volatile private var indoorProfile: Boolean = false
     @Volatile private var unitFormatter: UnitFormatter = UnitFormatter.METRIC
 
     /** Bündelt schnelle Multi-Key-Änderungen der SharedPreferences auf dem Tick-Thread (Audit H4). */
@@ -322,7 +374,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     private fun reloadSettingsFromPrefs() {
         cachedSettings = settingsManager.loadSettings()
         cachedAthlete = settingsManager.loadAthlete()
-        gelRepeatEnabled = settingsManager.gelRepeatEnabled
+        loadLiveSettings()
         val diagnostics = settingsManager.diagnosticsEnabled
         if (diagnostics != diagnosticsEnabled) {
             diagnosticsEnabled = diagnostics
@@ -332,6 +384,23 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         requestTick()
     }
 
+    private fun loadLiveSettings() {
+        gelRepeatEnabled = settingsManager.gelRepeatEnabled
+        cachedMode = settingsManager.pacingMode
+        val fuel = settingsManager.loadFuel()
+        fuelSoundEnabled = fuel.soundEnabled
+        cachedSupply = fuel.supply()
+    }
+
+    private fun solveInBackground(job: () -> Unit) {
+        val requested = clock.elapsedMillis()
+        solverExecutor.execute {
+            runCatching(job).onFailure { Timber.e(it, "Live-Rechnung fehlgeschlagen") }
+            val millis = clock.elapsedMillis() - requested
+            if (millis > SLOW_SOLVE_MS) Timber.w("Live-Rechnung dauerte %d ms", millis)
+        }
+    }
+
     // --- Testmodus (nur Protokoll, ändert keine Rechnung) ---
     private var traceLog: DiagnosticsLog? = null
     @Volatile private var diagnosticsEnabled: Boolean = false
@@ -339,6 +408,11 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     @Volatile private var navigatingRoute: Boolean = false
     @Volatile private var routeTotalDistanceMeters: Double? = null
     @Volatile private var routeName: String? = null
+    @Volatile private var routeProfile: RouteProfile? = null
+
+    /** Strecke zur Live-Rechnung; gebaut auf dem Rechen-Thread, gelesen vom Tick-Thread. */
+    @Volatile private var builtCourse: Pair<RouteProfile, Course?>? = null
+    private var courseRequested: RouteProfile? = null
     @Volatile private var rejoinDistanceMeters: Double? = null
     @Volatile private var distanceToDestinationMeters: Double? = null
     @Volatile private var currentDistanceMeters: Double = 0.0
@@ -367,7 +441,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         settingsManager = SettingsManager.getInstance(this)
         cachedSettings = settingsManager.loadSettings()
         cachedAthlete = settingsManager.loadAthlete()
-        gelRepeatEnabled = settingsManager.gelRepeatEnabled
+        loadLiveSettings()
         settingsManager.registerChangeListener(prefsListener)
         traceLog = DiagnosticsLog.traceInFilesDir(getExternalFilesDir(null))
         diagnosticsEnabled = settingsManager.diagnosticsEnabled
@@ -428,6 +502,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         traceLog?.close()
         tickDispatcher.close()
         tickExecutor.shutdown()
+        solverExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -438,6 +513,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 .onFailure { Timber.w(it, "Einstellungen konnten nicht geöffnet werden") }
             return
         }
+
+        // Ohne festen Plan gibt es keine Segmente zum Umschalten.
+        if (cachedMode != PacingMode.PLAN) return
 
         serviceScope.launch {
             val segments = cachedSettings.segments
@@ -563,8 +641,21 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                     UserProfile.PreferredUnit.UnitType.IMPERIAL -> DistanceUnit.IMPERIAL
                     else -> DistanceUnit.METRIC
                 }
+                karooWeightKg = profile.weight.toDouble().takeIf { it.isFinite() && it > 0 }
                 if (unit != unitFormatter.unit) {
                     unitFormatter = UnitFormatter(unit)
+                    requestTick()
+                }
+            }
+        }
+
+        consumerIds += karooSystem.addConsumer<ActiveRideProfile>(
+            onError = { error -> Timber.e("Fahrprofil-Fehler: %s", error) }
+        ) { event ->
+            guarded("Fahrprofil") {
+                if (event.profile.indoor != indoorProfile) {
+                    indoorProfile = event.profile.indoor
+                    Timber.i("Fahrprofil %s", if (event.profile.indoor) "drinnen: ohne Höhenkorrektur" else "draußen")
                     requestTick()
                 }
             }
@@ -605,7 +696,10 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 serviceScope.launch {
                     // „Keine Fahrt“ direkt nach dem Start der App heißt nicht, dass die Fahrt vorbei
                     // ist: Nach einem Neustart meldet der Karoo das, bevor er sie fortsetzt.
-                    if (wasActive) settingsManager.markRideEnded()
+                    if (wasActive) {
+                        settingsManager.markRideEnded()
+                        checkProfileAfterRide()
+                    }
                     resetOwnedState()
                 }
             }
@@ -637,6 +731,11 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             rejoinDistanceMeters = state.rejoinDistance?.takeIf { it.isFinite() && it >= 0.0 }
             routeReversed = state.reversed
             routeName = state.name
+            val meters = state.routeDistance.takeIf { it.isFinite() && it > 0.0 }
+            val elevation = state.routeElevationPolyline
+            val profile = if (meters != null && !elevation.isNullOrEmpty()) RouteProfile(meters, elevation) else null
+            // Dieselbe Route kommt bei jeder Navigationsmeldung erneut.
+            if (profile != routeProfile) routeProfile = profile
             navigatingRoute = true
         } else {
             navigatingRoute = false
@@ -645,7 +744,34 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             distanceToDestinationMeters = null
             routeReversed = false
             routeName = null
+            routeProfile = null
         }
+    }
+
+    /** Strecke zur geladenen Route, oder `null`, solange sie noch gebaut wird oder keine Höhe hat. */
+    private fun currentCourse(): Course? {
+        val wanted = routeProfile
+        if (wanted == null) {
+            courseRequested = null
+            return null
+        }
+        if (courseRequested != wanted) {
+            courseRequested = wanted
+            solveInBackground {
+                val course = Course.fromPolyline(wanted.elevation, wanted.meters)
+                builtCourse = wanted to course
+                if (course == null) {
+                    Timber.w("Höhenprofil der Route nicht nutzbar (%.0f m, %d Zeichen)", wanted.meters, wanted.elevation.length)
+                } else {
+                    Timber.i(
+                        "Strecke: %.1f km, %.0f Hm, %d Anstiege, %s",
+                        course.length / 1000, course.totalGain, course.climbs.size,
+                        if (course.isHillClimb) "Bergzeitfahren" else "Rennen"
+                    )
+                }
+            }
+        }
+        return builtCourse?.takeIf { it.first == wanted }?.second
     }
 
     /** Wert eines Streams, der zu einer Fahrt gehört — `null`, wenn gerade keine läuft. */
@@ -707,6 +833,17 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         }
     }
 
+    /** Wurde mehr geleistet, als CP und W′ erlauben, steht danach ein Hinweis im Profil. */
+    private fun checkProfileAfterRide() {
+        if (cachedMode == PacingMode.PLAN) return
+        val rider = cachedAthlete.liveRider(karooWeightKg, indoorProfile) ?: return
+        engine.live.checkProfile(rider) { cp ->
+            Timber.i("Fahrt nur mit CP ab %.0f W möglich, eingetragen sind %.0f W", cp, rider.cp)
+            // Der höchste Wert zählt: Eine ruhigere Fahrt danach widerlegt ihn nicht.
+            settingsManager.minimumCpHint = maxOf(cp.roundToInt(), settingsManager.minimumCpHint)
+        }
+    }
+
     private fun resetOwnedState() {
         engine.reset()
         rideActiveOnTick = false
@@ -762,6 +899,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
 
     private fun shouldTick(): Boolean =
         isRideActive ||
+            openScreens.get() > 0 ||
             !rollingField.isEmpty ||
             !segmentPowerField.isEmpty ||
             !targetField.isEmpty ||
@@ -780,6 +918,8 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val ridePaused = isRidePaused
         val autoPaused = isAutoPaused
         val currentEpoch = rideEpoch.get()
+        val mode = cachedMode
+        val automatic = mode != PacingMode.PLAN
 
         // 0) Binder-Schnappschüsse in die Engine übernehmen.
         powerSample?.let { engine.onPowerSample(it.value, it.alive, it.atMillis) }
@@ -819,13 +959,17 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             speedMetersPerSecond = speedSample
                 ?.takeIf { it.alive && now - it.atMillis <= SPEED_FRESH_MILLIS }
                 ?.value?.takeIf { it in 0.0..MAX_PLAUSIBLE_SPEED },
-            gelRepeatEnabled = gelRepeatEnabled
+            gelRepeatEnabled = gelRepeatEnabled,
+            mode = mode,
+            rider = athlete.liveRider(karooWeightKg, indoorProfile),
+            supply = cachedSupply,
+            course = if (automatic) currentCourse() else null
         )
         val out = engine.tick(input)
         persistRide(input, out)
 
         // 2) Diagnose-Logs (Übergänge & 10-s-Route-Stand)
-        logRouteDiagnostics(now, out.progress, out.wPrimePercent)
+        logRouteDiagnostics(now, out.progress, out.wPrimePercent, out.live)
         if (out.progress.endReportRejected != lastEndReportRejected) {
             lastEndReportRejected = out.progress.endReportRejected
             if (out.progress.endReportRejected) {
@@ -897,7 +1041,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             offRoute = out.progress.offRoute,
             activeSegment = out.activeSegment,
             skipOffset = out.skipOffset,
-            wPrimePercent = out.wPrimePercent
+            wPrimePercent = out.wPrimePercent,
+            mode = mode,
+            live = out.live
         )
 
         // 6) Views — String-Formatierung nur, wenn mindestens eine Kachel sichtbar ist.
@@ -911,7 +1057,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             skipOffset = out.skipOffset,
             sensorOnline = out.sensorOnline,
             openReminder = out.openReminder,
-            diagnosticsActive = diagActive
+            diagnosticsActive = diagActive,
+            live = out.live,
+            automatic = automatic
         )
         lastTargetRenderSnapshot = targetSnap
         if (!targetViewCoordinator.isEmpty) {
@@ -922,7 +1070,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             percent = out.wPrimePercent,
             inputWatts = out.wPrimeInputWatts,
             signalMissing = out.wPrimeSignalMissing,
-            diagnosticsActive = diagActive
+            diagnosticsActive = diagActive,
+            live = out.live,
+            automatic = automatic
         )
         lastWPrimeRenderSnapshot = wPrimeSnap
         if (!wPrimeViewCoordinator.isEmpty) {
@@ -980,7 +1130,8 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 wPrimePercent = out.wPrimePercent,
                 depleting = out.wPrimeDepleting,
                 hydrationIndex = out.hydrationIndex,
-                nutritionFired = out.nutritionFired
+                nutritionFired = out.nutritionFired,
+                live = out.live
             )
             log.append("T", "Trace", trace.toLine())
         }
@@ -992,7 +1143,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             log.append(
                 "H",
                 "Trace",
-                TickTrace.header(BuildConfig.VERSION_NAME, cachedAthlete, cachedSettings) +
+                TickTrace.header(BuildConfig.VERSION_NAME, cachedAthlete, cachedSettings, cachedMode, cachedSupply) +
                     " reason=" + reason.replace(' ', '_')
             )
         }
@@ -1091,6 +1242,27 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 AlertFactory.beepForGel(trigger.point.type).takeIf { settings.nutrition.soundEnabled }
             )
         }
+        is PacingEngine.AlertEvent.Live -> handleLiveEvent(event, athlete)
+    }
+
+    private fun handleLiveEvent(alert: PacingEngine.AlertEvent.Live, athlete: AthleteSettings): Boolean {
+        val event = alert.event
+        Timber.w("Live-Meldung%s: %s", if (alert.repeat) " (Wiederholung)" else "", event)
+        val tones = when (event) {
+            is LiveEvent.Fuel -> when {
+                !fuelSoundEnabled -> null
+                event.event.caffeine -> AlertFactory.beepForGel(GelType.CAFFEINE)
+                event.event.gel -> AlertFactory.beepForGel(GelType.NORMAL)
+                else -> AlertFactory.BEEP_DRINK
+            }
+            is LiveEvent.ReserveLow -> AlertFactory.BEEP_W_PRIME.takeIf { athlete.soundEnabled }
+            is LiveEvent.ClimbAhead, is LiveEvent.Finale, is LiveEvent.Started ->
+                AlertFactory.BEEP_INFO.takeIf { athlete.soundEnabled }
+        }
+        return deliver(
+            AlertFactory.live(this, "live_${clock.elapsedMillis()}", event, unitFormatter, alert.repeat),
+            tones
+        )
     }
 
     /**
@@ -1146,7 +1318,12 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         )
     }
 
-    private fun logRouteDiagnostics(now: Long, progress: ProgressResult, wPrimePercent: Double?) {
+    private fun logRouteDiagnostics(
+        now: Long,
+        progress: ProgressResult,
+        wPrimePercent: Double?,
+        live: LiveOutput?
+    ) {
         if (!rideActiveOnTick) {
             lastRouteLogMillis = 0L
             return
@@ -1165,6 +1342,18 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             wPrimePercent?.takeIf { it.isFinite() }
                 ?.let { String.format(Locale.GERMANY, "%.0f%%", it) } ?: "-"
         )
+        if (live != null) {
+            Timber.i(
+                "Live: %s %s %s soll=%s ist=%s Rest=%s Ermüdung=%.2f",
+                live.status,
+                live.style ?: "-",
+                live.section ?: "-",
+                live.targetWatts?.let { "${it}W" } ?: "-",
+                live.smoothedWatts?.let { "${it.roundToInt()}W" } ?: "-",
+                live.secondsLeft?.let { "${(it / 60).roundToInt()}min" } ?: "-",
+                live.fatigue
+            )
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1261,15 +1450,25 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             snap.progress.source == ProgressSource.ROUTE_FROZEN -> badges += "⏸"
             snap.progress.source == ProgressSource.ROUTE_ESTIMATED -> badges += "≈"
             snap.progress.source == ProgressSource.ROUTE_PENDING -> badges += "⌛"
-            snap.settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE &&
+            !snap.automatic && snap.settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE &&
                 snap.progress.source == ProgressSource.RIDE -> badges += "TOUR"
         }
-        if (snap.skipOffset != 0) {
+        if (snap.skipOffset != 0 && !snap.automatic) {
             val signed = if (snap.skipOffset > 0) "+${snap.skipOffset}" else snap.skipOffset.toString()
             badges += "[$signed]"
         }
         if (snap.diagnosticsActive) {
             badges += "●"
+        }
+        val live = snap.live
+        if (snap.automatic) {
+            // Der Kopf sagt, wie die Zahl zu lesen ist: Vorgabe oder Obergrenze.
+            val title = when {
+                live?.targetWatts == null || live.style == LiveStyle.TIME_TRIAL -> R.string.live_header_time_trial
+                live.toTop -> R.string.live_header_to_top
+                else -> R.string.live_header_to_finish
+            }
+            return (listOf(getString(title)) + badges).joinToString(" ")
         }
         return if (badges.isEmpty()) {
             getString(R.string.field_header_target)
@@ -1336,6 +1535,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         }
 
         val reminder = snap.openReminder?.let { reminderText(it) }
+        if (snap.automatic) return buildLiveViewState(snap, background, header, basisLabel, reminder)
 
         if (segment == null) {
             return TargetViewState(
@@ -1387,13 +1587,44 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         )
     }
 
+    private fun buildLiveViewState(
+        snap: TargetRenderSnapshot,
+        background: Int,
+        header: String,
+        basisLabel: String,
+        reminder: String?
+    ): TargetViewState {
+        val live = snap.live
+        val texts = LiveTexts(this, unitFormatter)
+        val status = when {
+            // Im Ziel steht man meistens. Dann ist „Im Ziel“ die bessere Auskunft als „Auto-Pause“.
+            live?.status == LiveOutput.Status.FINISHED -> null
+            isRidePaused -> getString(if (isAutoPaused) R.string.field_auto_paused else R.string.field_paused)
+            isRideActive && !snap.sensorOnline && live?.targetWatts != null -> getString(R.string.field_no_sensor)
+            else -> null
+        }
+        return TargetViewState(
+            backgroundColor = background,
+            bigText = live?.targetWatts?.let { getString(R.string.field_watts_fmt, it) }
+                ?: getString(R.string.field_no_value),
+            subText = listOfNotNull(reminder, status).joinToString(" · ")
+                .ifEmpty { texts.targetSubText(live, isRideActive) },
+            infoText = getString(
+                R.string.field_distance_fmt,
+                unitFormatter.formatDistance(snap.progress.km),
+                live?.style?.let { texts.styleName(it) } ?: basisLabel
+            ),
+            headerText = header
+        )
+    }
+
     private fun buildWPrimeViewState(snap: WPrimeRenderSnapshot): TargetViewState {
         val percent = snap.percent
         val athlete = cachedAthlete
         val baseHeader = getString(R.string.field_header_wprime)
         val header = if (snap.diagnosticsActive) "$baseHeader ●" else baseHeader
 
-        if (!athlete.isConfigured) {
+        if (if (snap.automatic) snap.live?.status == LiveOutput.Status.NO_PROFILE else !athlete.isConfigured) {
             return TargetViewState(
                 backgroundColor = getColor(R.color.status_gray),
                 bigText = getString(R.string.field_no_value),
@@ -1425,7 +1656,10 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 }
             }
         )
-        val cp = athlete.criticalPowerWatts
+        // Ohne CP oder W′ rechnet die Automatik mit der FTP und einem üblichen Wert. Hier steht, womit.
+        val rider = if (snap.automatic) athlete.liveRider(karooWeightKg, indoorProfile) else null
+        val cp = rider?.cp?.roundToInt() ?: athlete.criticalPowerWatts
+        val wPrimeJoule = rider?.wPrime?.roundToInt() ?: athlete.wPrimeJoule
         val subText = when {
             isRidePaused -> if (isAutoPaused) {
                 getString(R.string.field_auto_paused)
@@ -1433,13 +1667,17 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 getString(R.string.field_paused)
             }
             snap.inputWatts == null -> getString(R.string.field_no_sensor)
+            snap.live?.style == LiveStyle.RACE && isRideActive ->
+                (shownPercent / 100 * wPrimeJoule / ATTACK_JOULE).toInt().let {
+                    resources.getQuantityString(R.plurals.live_attacks_fmt, it, it)
+                }
             else -> ""
         }
         return TargetViewState(
             backgroundColor = background,
             bigText = shownPercent.roundToInt().toString(),
             subText = subText,
-            infoText = getString(R.string.field_wprime_model_fmt, formatKj(athlete.wPrimeJoule), cp),
+            infoText = getString(R.string.field_wprime_model_fmt, formatKj(wPrimeJoule), cp),
             headerText = header
         )
     }

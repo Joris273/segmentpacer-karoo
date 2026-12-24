@@ -1,6 +1,11 @@
-# Planformat – der Vertrag zwischen Planer und Karoo-App
+# Austauschformate – der Vertrag zwischen Planer und Karoo-App
 
-Eine Plandatei ist UTF-8-JSON ohne BOM. Geschrieben und gelesen wird sie auf beiden Seiten:
+Planer und App tauschen zwei Arten von Dateien aus: **Pläne** (je Rennen, dürfen weitergegeben werden)
+und das **Profil** mit den Werten des Fahrers und seiner Verpflegung. Beides ist UTF-8-JSON ohne BOM.
+
+# Plandatei
+
+Geschrieben und gelesen wird sie auf beiden Seiten:
 
 | Seite | Code | Tests |
 |---|---|---|
@@ -15,12 +20,14 @@ Eine Plandatei ist UTF-8-JSON ohne BOM. Geschrieben und gelesen wird sie auf bei
 |---|---|
 | `plan.schema.json` | JSON-Schema (Draft 2020-12) des geschriebenen Formats |
 | `Beispielplan.json` | gültiger Plan über 40 km, liegt auch dem Release bei |
-| `vertragsfaelle.json` | gemeinsame Testfälle für App und Planer |
+| `vertragsfaelle.json` | gemeinsame Testfälle für Pläne |
+| `Beispielprofil.json` | gültiges Profil mit erfundenen Werten |
+| `profilfaelle.json` | gemeinsame Testfälle für das Profil und die Vorratsprüfung |
 
 ## Felder
 
 Distanzen sind immer **Kilometer** (Gleitkomma), Leistungen **ganze Watt**, Zeiten ganze Sekunden bzw.
-Minuten. CP und W′ stehen bewusst **nicht** im Plan: Sie gehören zum Fahrer, nicht zum Rennen.
+Minuten. CP, W′ und Gewicht stehen bewusst **nicht** im Plan: Sie gehören zum Fahrer, nicht zum Rennen.
 
 | Feld | Pflicht | Standard | Bereich / Verhalten |
 |---|---|---|---|
@@ -55,3 +62,39 @@ nicht negativ, Zielwatt 0–2000. Ein Plan mit einem ungültigen Segment lässt 
    `FEHLER: <Grund>`. Nur `OK:` gilt als Erfolg.
 3. `… -a de.segmentpacer.karoo.EXPORT_ACTIVE` schreibt den aktiven Stand nach `files/active.json`. Der
    Planer liest ihn zurück und vergleicht ihn mit dem gesendeten Plan.
+
+# Profildatei
+
+`profil.json` enthält, was zum Fahrer gehört: Leistungswerte, Gewicht, Verpflegung und den Modus.
+
+| Seite | Code | Tests |
+|---|---|---|
+| Karoo-App | `karoo-app/…/data/ProfileFile.kt`, `live/FuelCheck.kt` | `ProfilVertragTest.kt` |
+| Windows-Planer | `windows-planer/karoo_plan_tool/profil.py` | `test_profil.py` |
+
+Es gilt alles oder nichts: Fehlt ein Feld oder liegt eins außerhalb des Bereichs, wird die Datei
+abgelehnt. Ein halb übernommenes Profil wäre schlimmer als eine Fehlermeldung. Unbekannte Felder
+werden übergangen.
+
+| Feld | Bereich |
+|---|---|
+| `format`, `version` | `"segmentpacer-profil"`, 1 |
+| `mode` | `AUTO`, `TIME_TRIAL`, `RACE` oder `PLAN`; fehlt es, gilt `AUTO` |
+| `rider.criticalPowerWatts`, `rider.ftpWatts` | ganze Watt, 50–600, 0 = nicht eingetragen |
+| `rider.wPrimeJoule` | ganze Joule, 1000–50000, 0 = nicht eingetragen |
+| `rider.riderKg` | 30–200, 0 = nicht eingetragen (dann gilt das Gewicht aus dem Karoo-Profil) |
+| `rider.bikeKg` | 4–60, Rad mit Flaschen und Kleidung |
+| `fuel.enabled`, `fuel.soundEnabled` | `true` oder `false` |
+| `fuel.bottles`, `fuel.bottleMl`, `fuel.bottleCarbs` | 0–20 Stück, je 200–3000 ml und 0–400 g Kohlenhydrate |
+| `fuel.gels`, `fuel.caffeineGels`, `fuel.gelCarbs` | je 0–40 Stück ohne und mit Koffein, je 5–120 g |
+| `fuel.maxCarbsPerHour` | 20–150 g |
+
+Gewichte werden auf 0,1 kg gerundet. `vorrat` in `profilfaelle.json` prüft außerdem, dass beide Seiten
+dieselben Mengen für eine Fahrtdauer empfehlen.
+
+## Übertragung
+
+1. `adb push` nach `/sdcard/Android/data/de.segmentpacer.karoo/files/profil.json`.
+2. `am broadcast … -a de.segmentpacer.karoo.SET_PROFILE`; Antwort `OK: …` oder `FEHLER: <Grund>`.
+3. `… -a de.segmentpacer.karoo.EXPORT_PROFILE` schreibt den Stand der App in dieselbe Datei. Der Planer
+   liest ihn zurück und vergleicht ihn mit dem Gesendeten.

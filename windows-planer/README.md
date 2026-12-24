@@ -1,11 +1,11 @@
 # SegmentPacer Planer
 
-Pacing- und Verpflegungspläne für die Karoo-App **SegmentPacer** am PC pflegen und zum
+Profil, Verpflegung und feste Pläne für die Karoo-App **SegmentPacer** am PC pflegen und zum
 Hammerhead Karoo übertragen. (Bis v3 hieß das Tool „Karoo Plan-Tool“, die App „Pacing & Power“.)
 
-Entstanden, weil die Eingabe auf dem 2,2"-Display des Karoo bei längeren Plänen schlicht
-unpraktikabel ist. Auf dem Karoo liegt eine Bibliothek benannter Pläne; vor der Fahrt wird
-dort der passende gewählt — oder dieses Tool überträgt ihn und aktiviert ihn direkt.
+Entstanden, weil Tippen auf dem kleinen Display des Karoo mühsam ist. Seit Version 2.0 rechnet die App die
+Wattvorgabe selbst aus der Strecke. Dafür braucht sie nur die Werte der ersten Seite. Wer eigene Zielwatt je
+Abschnitt fahren will, legt weiterhin feste Pläne an.
 
 ## Voraussetzungen
 
@@ -14,8 +14,8 @@ dort der passende gewählt — oder dieses Tool überträgt ihn und aktiviert ih
   üblichen SDK-Pfaden; findet es nichts, lässt sich der Pfad über „adb wählen…" setzen und
   wird gemerkt.
 * Die Extension **SegmentPacer** (Kennung `de.segmentpacer.karoo`) muss auf dem Karoo
-  installiert sein. Ab Version **1.0** lässt sich übertragen; **1.1 wird empfohlen**. Ist
-  eine ältere Version installiert, zeigt das Tool einen Hinweis — Übertragen bleibt möglich.
+  installiert sein. Profil und Verpflegung brauchen Version **2.0**, feste Pläne lassen sich ab
+  **1.0** übertragen. Ist eine ältere Version installiert, zeigt das Tool einen Hinweis.
   Mit der Vorgängerversion „Pacing & Power“ arbeitet dieser Planer nicht zusammen — sie hat
   eine andere Kennung.
 
@@ -32,18 +32,31 @@ adb wird bewusst nicht mitgeliefert — es gehört zum Android-SDK und wird dort
 erkannt —, der gerade **aktive Stand** und alle **Pläne auf dem Karoo** als Karten mit
 *Laden*, *Aktivieren*, *✎ Umbenennen* und *✕ Löschen*.
 
-**Rechts (Editor):** Planname oben (direkt editierbar), dazu zwei Seiten:
+**Rechts:** drei Seiten:
 
 | Seite | Inhalt |
 |---|---|
-| **Pacing** | Vergleichsgröße, Distanz-Basis, Rolling-Fenster, Toleranzen, Debounce; das Streckenprofil als farbiger km-Balken (grün = leicht … rot = hart, Lücken orange gestrichelt, Überlappungen rot) und die Segmentliste |
-| **Trinken & Gels** | Trink-Erinnerung sowie die Gels nach Strecke mit Typ Normal/Koffein |
+| **Profil & Verpflegung** | CP, W′, FTP, Gewicht und Rad; Flaschen, Gels und Kohlenhydrate; woher die Wattvorgabe kommt (automatisch, Zeitfahren, Rennen, fester Plan) |
+| **Fester Plan: Pacing** | Planname, Vergleichsgröße, Distanz-Basis, Rolling-Fenster, Toleranzen, Debounce; das Streckenprofil als farbiger km-Balken (grün = leicht … rot = hart, Lücken orange gestrichelt, Überlappungen rot) und die Segmentliste |
+| **Fester Plan: Trinken & Gels** | Trink-Erinnerung sowie die Gels nach Strecke mit Typ Normal/Koffein |
+
+### Profil und Verpflegung
+
+* Die Werte liegen in der Einstellungsdatei auf dem PC und auf dem Karoo. Beim Verbinden übernimmt das Tool
+  den Stand des Karoo. Hast du hier schon etwas geändert, bleibt das stehen. Oben steht immer, ob beide
+  übereinstimmen, und wenn nicht, was auf dem Karoo steht.
+* `Profil auf den Karoo übertragen` liest die Werte danach zurück und meldet erst dann Erfolg.
+  „Werte vom Karoo holen“ geht in die andere Richtung.
+* Unter „Reicht das für … h?“ rechnet das Tool aus, ob der Vorrat für eine geplante Dauer passt, mit
+  derselben Regel wie die App.
+
+### Feste Pläne
 
 Beim Verbinden lädt das Tool den **aktiven Stand des Karoo automatisch in den Editor** —
 sofern dort keine eigene, ungesicherte Arbeit liegt. „●  geändert" neben dem Namen zeigt,
 dass der Editor vom zuletzt geladenen, gespeicherten oder übertragenen Stand abweicht.
 
-`Auf Karoo übertragen und aktivieren` läuft in dieser Reihenfolge ab:
+`Auf Karoo übertragen und aktivieren` stellt die App auf „Fester Plan“ und läuft in dieser Reihenfolge ab:
 
 1. **Prüfen.** Dieselben Regeln wie in der App. Überlappende Segmente, doppelte
    Verpflegungspunkte, Zielwatt über 2000 W oder ein Name, der fehlt, verhindern die
@@ -124,7 +137,7 @@ begrenzt. Die Meldung auf dem Bildschirm nennt den Pfad.
 
 ```powershell
 python -m pytest        # Tests
-.\build.ps1             # Tests + exe nach dist\SegmentPacer-Planer-1.1.exe
+.\build.ps1             # Tests + exe nach dist\SegmentPacer-Planer-2.0.exe
 python tools\check_wprime.py  <diagnostics.log>   # W′ aus dem Testmodus nachrechnen
 python tools\check_rolling.py <diagnostics.log>   # Rolling-Schnitt nachrechnen
 ```
@@ -150,4 +163,5 @@ seinen normalen Change-Listener. Am Karoo muss nichts angetippt werden.
 
 Den aktiven Stand liest das Tool ebenfalls per Broadcast (`EXPORT_ACTIVE`): Die App
 schreibt ihn als `files/active.json` im gewohnten Planformat, das Tool holt die Datei per
-`adb pull`. Direkt lesbar sind die Einstellungen der Release-Version per adb nicht.
+`adb pull`. Direkt lesbar sind die Einstellungen der Release-Version per adb nicht. Für das Profil gilt
+dasselbe mit `files/profil.json`. Alle Aktionen beschreibt `..\planformat\README.md`.

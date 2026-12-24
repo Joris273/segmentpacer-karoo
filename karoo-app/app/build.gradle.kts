@@ -36,8 +36,8 @@ android {
         targetSdk = 34
         // Fuer jede Weitergabe beide erhoehen. versionName muss zu EMPFOHLENE_APP_VERSION im
         // Planer (windows-planer/karoo_plan_tool/geraete.py) passen.
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
     }
 
     buildFeatures {

@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Gleiche Grundregel wie im Haupt-Screen: keine festen Hoehen bei Elementen mit Text, sonst
-  schneidet der Umbruch auf dem schmalen Display die zweite Zeile unsichtbar ab.
--->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -12,172 +8,164 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:focusableInTouchMode="true"
         android:orientation="vertical"
         android:padding="16dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/athlete_title"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="@color/accent_orange"
-            android:layout_marginBottom="4dp" />
+            style="@style/Pacer.Title"
+            android:text="@string/athlete_title" />
 
         <TextView
+            style="@style/Pacer.Hint"
+            android:text="@string/athlete_hint" />
+
+        <!-- Erscheint nach einer Fahrt, die mit der eingetragenen CP nicht möglich gewesen wäre. -->
+        <LinearLayout
+            android:id="@+id/card_cp_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/athlete_hint"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary"
+            android:layout_marginBottom="14dp"
             android:background="@color/surface_dark"
-            android:padding="8dp"
-            android:layout_marginBottom="16dp" />
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_cp_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:textColor="@color/accent_orange"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_take_cp"
+                style="@style/Pacer.MenuButton"
+                android:gravity="center"
+                android:minHeight="48dp" />
+
+            <Button
+                android:id="@+id/btn_dismiss_cp_hint"
+                style="@style/Pacer.MenuButton"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:text="@string/btn_dismiss_cp_hint" />
+        </LinearLayout>
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/label_critical_power"
-            android:textSize="14sp"
-            android:textColor="@color/text_secondary" />
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_critical_power"
+            android:text="@string/label_critical_power" />
 
         <EditText
             android:id="@+id/et_critical_power"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="52dp"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
             android:inputType="number"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
-            android:background="#2E2E2E"
-            android:padding="10dp"
-            android:hint="@string/hint_critical_power"
-            android:layout_marginBottom="14dp" />
+            android:hint="@string/hint_critical_power" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/label_w_prime"
-            android:textSize="14sp"
-            android:textColor="@color/text_secondary" />
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_w_prime_kj"
+            android:text="@string/label_w_prime" />
 
         <EditText
             android:id="@+id/et_w_prime_kj"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="52dp"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
             android:inputType="numberDecimal"
             android:digits="0123456789.,"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
-            android:background="#2E2E2E"
-            android:padding="10dp"
-            android:hint="@string/hint_w_prime"
-            android:layout_marginBottom="6dp" />
+            android:hint="@string/hint_w_prime" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_ftp"
+            android:text="@string/label_ftp" />
+
+        <EditText
+            android:id="@+id/et_ftp"
+            style="@style/Pacer.Input"
+            android:layout_marginBottom="4dp"
+            android:imeOptions="actionNext"
+            android:inputType="number"
+            android:hint="@string/hint_ftp" />
 
         <TextView
             android:id="@+id/tv_athlete_summary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:textColor="@color/accent_green"
-            android:layout_marginBottom="16dp" />
+            style="@style/Pacer.Hint"
+            android:textColor="@color/accent_green" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/section_w_prime_model"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary"
-            android:layout_marginBottom="8dp" />
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_rider_kg"
+            android:text="@string/label_rider_kg" />
+
+        <EditText
+            android:id="@+id/et_rider_kg"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="numberDecimal"
+            android:digits="0123456789.,"
+            android:hint="@string/hint_rider_kg" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_bike_kg"
+            android:text="@string/label_bike_kg" />
+
+        <EditText
+            android:id="@+id/et_bike_kg"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="numberDecimal"
+            android:digits="0123456789.," />
+
+        <CheckBox
+            android:id="@+id/cb_wprime_alerts"
+            style="@style/Pacer.Check"
+            android:text="@string/wprime_alerts_enabled" />
+
+        <CheckBox
+            android:id="@+id/cb_wprime_sound"
+            style="@style/Pacer.Check"
+            android:text="@string/wprime_sound_enabled" />
+
+        <TextView
+            style="@style/Pacer.Section"
+            android:text="@string/section_w_prime_model" />
 
         <RadioGroup
             android:id="@+id/rg_w_prime_model"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#1E1E1E"
-            android:padding="8dp"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="6dp"
+            android:background="@color/surface_dark"
+            android:padding="6dp">
 
             <RadioButton
                 android:id="@+id/rb_model_ode"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp"
-                android:text="@string/model_skiba_ode"
-                android:textColor="@color/text_primary"
-                android:buttonTint="@color/accent_orange"
-                android:textSize="14sp" />
+                style="@style/Pacer.Radio"
+                android:text="@string/model_skiba_ode" />
 
             <RadioButton
                 android:id="@+id/rb_model_skiba_2012"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp"
-                android:text="@string/model_skiba_2012"
-                android:textColor="@color/text_primary"
-                android:buttonTint="@color/accent_orange"
-                android:textSize="14sp" />
+                style="@style/Pacer.Radio"
+                android:text="@string/model_skiba_2012" />
 
             <RadioButton
                 android:id="@+id/rb_model_bartram"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp"
-                android:text="@string/model_bartram"
-                android:textColor="@color/text_primary"
-                android:buttonTint="@color/accent_orange"
-                android:textSize="14sp" />
+                style="@style/Pacer.Radio"
+                android:text="@string/model_bartram" />
         </RadioGroup>
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/w_prime_model_hint"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary"
-            android:layout_marginBottom="16dp" />
-
-        <CheckBox
-            android:id="@+id/cb_wprime_alerts"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/wprime_alerts_enabled"
-            android:textColor="@color/text_primary"
-            android:buttonTint="@color/accent_green"
-            android:textSize="15sp" />
-
-        <CheckBox
-            android:id="@+id/cb_wprime_sound"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/wprime_sound_enabled"
-            android:textColor="@color/text_primary"
-            android:buttonTint="@color/accent_green"
-            android:textSize="15sp"
-            android:layout_marginBottom="16dp" />
+            style="@style/Pacer.Hint"
+            android:text="@string/w_prime_model_hint" />
 
         <Button
             android:id="@+id/btn_save_athlete"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="52dp"
-            android:text="@string/btn_save_settings"
-            android:textAllCaps="false"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary"
-            android:backgroundTint="@color/accent_orange"
-            android:layout_marginBottom="32dp" />
-
+            style="@style/Pacer.SaveButton"
+            android:text="@string/btn_save_settings" />
     </LinearLayout>
 </ScrollView>

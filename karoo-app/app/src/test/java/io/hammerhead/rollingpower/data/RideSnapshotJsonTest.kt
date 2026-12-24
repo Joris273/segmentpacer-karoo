@@ -1,11 +1,15 @@
 package io.hammerhead.rollingpower.data
 
+import io.hammerhead.rollingpower.live.ArrivalEstimator
+import io.hammerhead.rollingpower.live.FuelPlanner
+import io.hammerhead.rollingpower.live.LiveCoach
 import io.hammerhead.rollingpower.pacing.NutritionScheduler
 import io.hammerhead.rollingpower.pacing.RideSnapshot
 import io.hammerhead.rollingpower.pacing.RouteProgressTracker
 import io.hammerhead.rollingpower.pacing.SegmentResolver
 import io.hammerhead.rollingpower.pacing.WPrimeAlarm
 import io.hammerhead.rollingpower.pacing.WPrimeBalance
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,7 +44,33 @@ class RideSnapshotJsonTest {
         hydrationIndex = 15L,
         hydrationIntervalMinutes = 15,
         segmentPin = SegmentResolver.State("s3", 45.6),
-        wPrimeAlarm = WPrimeAlarm.State("s2", 30)
+        wPrimeAlarm = WPrimeAlarm.State("s2", 30),
+        live = LiveCoach.State(
+            fast = 1_234.5,
+            slow = 2_345.6,
+            oxygen = 245.75,
+            fatigue = 0.875,
+            fuel = FuelPlanner.State(
+                portions = 5,
+                gels = 2,
+                caffeineGels = 1,
+                drinkMl = 120.5,
+                gelGrams = 14.25,
+                burned = 210.5,
+                seconds = 4_321.0,
+                eaten = 75.0,
+                drunkMl = 562.5,
+                lastHour = listOf(1_800.0 to 15.0, 3_600.5 to 30.0)
+            ),
+            arrival = ArrivalEstimator.State(listOf(900.0, 1_200.5), listOf(910.0, 1_150.0), listOf(880.0, 1_100.0), 31_250.0),
+            courseLength = 98_765.4,
+            startWatts = 243.2,
+            announced = listOf(17_800, 51_800),
+            started = true,
+            finale = false,
+            finished = false,
+            reserveLow = true
+        )
     )
 
     private val leer = RideSnapshot(
@@ -68,12 +98,23 @@ class RideSnapshotJsonTest {
     }
 
     @Test
+    fun `Live-Stand ohne Verpflegung und ohne Strecke`() {
+        val ohne = voll.copy(
+            live = voll.live!!.copy(fuel = null, arrival = null, courseLength = null, startWatts = null, announced = emptyList())
+        )
+        assertEquals(ohne, RideSnapshotJson.fromJson(RideSnapshotJson.toJson(ohne)))
+        val ohneGel = voll.copy(live = voll.live!!.copy(fuel = voll.live!!.fuel!!.copy(gelGrams = null, lastHour = emptyList())))
+        assertEquals(ohneGel, RideSnapshotJson.fromJson(RideSnapshotJson.toJson(ohneGel)))
+    }
+
+    @Test
     fun `Unlesbares gilt als kein Stand`() {
         val json = RideSnapshotJson.toJson(voll)
         assertNull(RideSnapshotJson.fromJson(""))
         assertNull(RideSnapshotJson.fromJson("kein JSON"))
         assertNull("abgeschnitten", RideSnapshotJson.fromJson(json.dropLast(20)))
-        assertNull("andere Version", RideSnapshotJson.fromJson(json.replace("\"v\":1", "\"v\":2")))
+        val version = JSONObject(json).getInt("v")
+        assertNull("andere Version", RideSnapshotJson.fromJson(JSONObject(json).put("v", version + 1).toString()))
         assertNull("unbekannter Eintrag", RideSnapshotJson.fromJson(json.replace("REPORTED", "GEGESSEN")))
     }
 }

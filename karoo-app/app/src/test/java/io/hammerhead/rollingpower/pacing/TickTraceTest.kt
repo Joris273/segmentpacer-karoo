@@ -1,7 +1,13 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.Climb
+import io.hammerhead.rollingpower.live.ClimbPreview
+import io.hammerhead.rollingpower.live.FuelSupply
+import io.hammerhead.rollingpower.live.LiveOutput
+import io.hammerhead.rollingpower.live.LiveStyle
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.AthleteSettings
+import io.hammerhead.rollingpower.model.PacingMode
 import io.hammerhead.rollingpower.model.PacingSegment
 import io.hammerhead.rollingpower.model.WPrimeModel
 import org.junit.After
@@ -75,7 +81,8 @@ class TickTraceTest {
         val expected = listOf(
             "ride", "rt", "rtSrc", "total", "p", "p3", "buf", "miss", "win", "roll", "n", "segRoll", "restart",
             "km", "src", "settled", "off", "tacho", "brg", "spd", "dtd", "rejoin", "seg", "tgt", "skip",
-            "ref", "cand", "color", "wIn", "dt", "wJ", "wPct", "dep", "hydIdx", "nutFired"
+            "ref", "cand", "color", "wIn", "dt", "wJ", "wPct", "dep", "hydIdx", "nutFired",
+            "live", "style", "sect", "avg", "ox", "goal", "goalS", "left", "fat", "climb", "burn", "eat"
         )
         assertEquals(expected, keys.toList())
     }
@@ -97,6 +104,53 @@ class TickTraceTest {
         assertEquals("1", values["dep"])
         assertEquals("0", values["restart"])
         assertFalse(trace().toLine().contains(','))
+    }
+
+    @Test
+    fun `Live-Rechnung steht mit in der Zeile`() {
+        val live = LiveOutput(
+            status = LiveOutput.Status.READY,
+            style = LiveStyle.RACE,
+            targetWatts = 243,
+            goalMeters = 4_230.4,
+            goalSeconds = 911.7,
+            smoothedWatts = 236.04,
+            oxygenWatts = 231.96,
+            nextClimb = ClimbPreview(3_100.0, Climb(20_000.0, 25_000.0, 300.0), 251.6, 1_300.0),
+            secondsLeft = 5_400.2,
+            section = "climb-17800",
+            fatigue = 0.4567,
+            carbsBurned = 150.26,
+            carbsEaten = 55.0
+        )
+        val values = parse(trace().copy(live = live).toLine())
+        assertEquals("READY", values["live"])
+        assertEquals("RACE", values["style"])
+        assertEquals("climb-17800", values["sect"])
+        assertEquals("236.0", values["avg"])
+        assertEquals("232.0", values["ox"])
+        assertEquals("4230", values["goal"])
+        assertEquals("912", values["goalS"])
+        assertEquals("5400", values["left"])
+        assertEquals("0.457", values["fat"])
+        assertEquals("3100m@252W", values["climb"])
+        assertEquals("150.3", values["burn"])
+        assertEquals("55", values["eat"])
+        assertEquals("ohne Live-Rechnung leer", "-", parse(trace().toLine())["style"])
+    }
+
+    @Test
+    fun `Kopfzeile nennt Profil und Vorrat`() {
+        val header = TickTrace.header(
+            "2.0", AthleteSettings(criticalPowerWatts = 250, ftpWatts = 245, riderKg = 72.5), AppSettings(),
+            PacingMode.AUTO, FuelSupply(2, 750.0, 60.0, 2, 30.0, 1, 90.0)
+        )
+        val values = parse(header.removePrefix("HEAD "))
+        assertEquals("AUTO", values["mode"])
+        assertEquals("245", values["ftp"])
+        assertEquals("72.5+10.0", values["kg"])
+        assertEquals("2x750ml/60g+2+1x30g@90", values["fuel"])
+        assertFalse(header.contains(','))
     }
 
     @Test

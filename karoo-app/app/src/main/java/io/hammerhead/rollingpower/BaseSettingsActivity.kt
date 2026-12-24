@@ -3,6 +3,7 @@ package io.hammerhead.rollingpower
 import android.app.AlertDialog
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -12,10 +13,12 @@ import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.KarooEffect
 import io.hammerhead.karooext.models.PlayBeepPattern
 import io.hammerhead.karooext.models.UserProfile
+import io.hammerhead.rollingpower.alerts.LiveTexts
 import io.hammerhead.rollingpower.data.PlanLibrary
 import io.hammerhead.rollingpower.data.SettingsManager
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.PacingSegment
+import io.hammerhead.rollingpower.pacing.DistanceParser
 import io.hammerhead.rollingpower.pacing.DistanceUnit
 import io.hammerhead.rollingpower.pacing.SegmentValidator
 import io.hammerhead.rollingpower.pacing.UnitFormatter
@@ -23,9 +26,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import kotlin.math.roundToInt
 
 /**
- * Gemeinsame Grundlage der drei Einstell-Screens:
+ * Gemeinsame Grundlage der Einstell-Screens:
  *
  *  - Anzeigeeinheit aus dem Karoo-Profil (nicht aus der Geräte-Locale),
  *  - Rückfrage beim Verlassen mit ungespeicherten Änderungen,
@@ -79,11 +83,13 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        RollingPowerExtension.onSettingsScreen(open = true)
         observeUserProfile()
         settingsManager.registerChangeListener(prefsListener)
     }
 
     override fun onStop() {
+        RollingPowerExtension.onSettingsScreen(open = false)
         settingsManager.unregisterChangeListener(prefsListener)
         window.decorView.removeCallbacks(notifyChanged)
         // Audit M4: KarooSystem-Verbindung bereits in onStop freigeben (Spiegel zu onStart),
@@ -273,6 +279,32 @@ abstract class BaseSettingsActivity : AppCompatActivity() {
     protected fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
+
+    /**
+     * Liest ein Zahlenfeld, mit Komma oder Punkt.
+     *
+     * @param empty Ergebnis für ein leeres Feld, `null` = das Feld muss ausgefüllt sein.
+     * @return `null` bei einer ungültigen Eingabe; mit [showErrors] steht der Fehler dann am Feld.
+     */
+    protected fun readNumber(
+        field: EditText,
+        range: ClosedFloatingPointRange<Double>,
+        empty: Double?,
+        showErrors: Boolean
+    ): Double? {
+        val text = field.text.toString().trim()
+        val value = if (text.isEmpty()) empty else DistanceParser.parse(text)?.takeIf { it in range }
+        if (value == null && showErrors) {
+            val from = LiveTexts.plain(range.start)
+            field.error = getString(R.string.error_range_fmt, from, LiveTexts.plain(range.endInclusive))
+            field.requestFocus()
+        }
+        return value
+    }
+
+    /** Wie [readNumber] für ganze Zahlen. */
+    protected fun readWhole(field: EditText, range: IntRange, empty: Int?, showErrors: Boolean): Int? =
+        readNumber(field, range.first.toDouble()..range.last.toDouble(), empty?.toDouble(), showErrors)?.roundToInt()
 
     /** Liest eine Ganzzahl und meldet einen Bereichsfehler sichtbar, statt still zu defaulten. */
     protected fun readIntInRange(

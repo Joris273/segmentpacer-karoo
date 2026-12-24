@@ -1,8 +1,8 @@
-"""Oberfläche des Karoo-Plan-Tools (CustomTkinter, im Look der Karoo-App).
+"""Hauptfenster des Planers (CustomTkinter, im Look der Karoo-App).
 
-Nur die Darstellung lebt hier. Planformat (``plan.py``), Prüfung (``validation.py``),
-adb (``device.py``) und die rechnende Hilfslogik (``ui_logic.py``) sind getrennt und
-getestet.
+Hier leben Fenster, Planeditor und der Ablauf mit dem Karoo. Getrennt und einzeln getestet sind
+das Profil (``profil.py``, Seite in ``profilseite.py``), das Planformat (``plan.py``), die
+Prüfung (``validation.py``), adb (``device.py``) und die rechnende Hilfslogik (``ui_logic.py``).
 """
 
 from __future__ import annotations
@@ -22,15 +22,51 @@ import customtkinter as ctk
 
 from . import __version__
 from .ablauf import (
+    STATT_AUTOMATIK,
+    abgleich,
     aktivieren_und_pruefen,
     fehlertext,
     finde_karoo_plan,
+    profil_uebertragen_und_pruefen,
     pruefe_ueberschreiben,
     sendedialog_text,
     uebertragen_und_pruefen,
 )
+from .bausteine import (
+    BG,
+    CARD,
+    CARD_2,
+    CARD_3,
+    CARD_4,
+    F,
+    GREEN,
+    LINE,
+    ORANGE,
+    RED,
+    RED_TEXT,
+    SIDEBAR,
+    TEXT,
+    TEXT_2,
+    TEXT_3,
+    YELLOW,
+    Choice,
+    labeled,
+    make_button,
+    make_card,
+    make_entry,
+    make_label,
+    make_switch,
+    round_rect,
+)
 from .device import ActiveState, Adb, AdbError, RemotePlan, find_adb, scan_geraete
-from .geraete import AppStand, GeraetStatus, app_hinweis, waehle
+from .geraete import (
+    EMPFOHLENE_APP_VERSION,
+    AppStand,
+    GeraetStatus,
+    app_hinweis,
+    ist_aktuell,
+    waehle,
+)
 from .plan import (
     MAX_ALERT_SECONDS,
     MAX_INTERVAL_MINUTES,
@@ -46,6 +82,9 @@ from .plan import (
     Segment,
     Settings,
 )
+from .profil import MODI, Profil, ProfilFehler, unterschiede
+from .profilseite import ProfilSeite
+from .protokoll import schreibe_fehler
 from .ui_logic import (
     format_km,
     layout_bar,
@@ -54,208 +93,17 @@ from .ui_logic import (
     tick_step,
     watts_color,
 )
-from .protokoll import schreibe_fehler
 from .validation import has_errors, validate, validate_plan
 
 SETTINGS_FILE = Path.home() / ".segmentpacer-planer.json"
 
-# ----------------------------------------------------------------------
-# Farben — angelehnt an die Karoo-App (colors.xml) und die Karoo-Oberfläche
-# ----------------------------------------------------------------------
-
-BG = "#121212"
-SIDEBAR = "#181818"
-CARD = "#1E1E1E"
-CARD_2 = "#2A2A2A"
-CARD_3 = "#383838"
-CARD_4 = "#474747"
-LINE = "#3A3A3A"
-TEXT = "#FFFFFF"
-TEXT_2 = "#A8A8A8"
-TEXT_3 = "#6E6E6E"
-YELLOW = "#FFE600"
-YELLOW_HOVER = "#E6CF00"
-GREEN = "#00E676"
-ORANGE = "#FF9100"
-RED = "#C62828"
-RED_HOVER = "#9E1F1F"
 GEL_COLORS = {"NORMAL": "#00897B", "CAFFEINE": "#8E24AA"}
 GEL_LABELS = {"NORMAL": "Normal", "CAFFEINE": "Koffein"}
-
-FONT = "Segoe UI"
 
 #: Abfrageintervall für angesteckte Geräte (ms) — ohne Gerät öfter, damit ein frisch
 #: angesteckter Karoo schnell erscheint.
 POLL_DISCONNECTED_MS = 3000
 POLL_CONNECTED_MS = 8000
-
-
-def F(size: int, bold: bool = False) -> tuple:
-    return (FONT, size, "bold") if bold else (FONT, size)
-
-
-# ----------------------------------------------------------------------
-# Bausteine
-# ----------------------------------------------------------------------
-
-_BUTTON_STYLES = {
-    "primary": (YELLOW, YELLOW_HOVER, "#000000"),
-    "secondary": (CARD_3, CARD_4, TEXT),
-    "danger": (RED, RED_HOVER, TEXT),
-    "ghost": ("transparent", CARD_2, TEXT_2),
-}
-
-
-def make_button(
-    master,
-    text: str,
-    command: Callable[[], None],
-    kind: str = "secondary",
-    width: int = 110,
-    height: int = 34,
-    font: tuple | None = None,
-) -> ctk.CTkButton:
-    fg, hover, fg_text = _BUTTON_STYLES[kind]
-    return ctk.CTkButton(
-        master,
-        text=text,
-        command=command,
-        width=width,
-        height=height,
-        corner_radius=10,
-        fg_color=fg,
-        hover_color=hover,
-        text_color=fg_text,
-        text_color_disabled=TEXT_3,
-        font=font or F(13, kind == "primary"),
-    )
-
-
-def make_entry(master, variable: tk.Variable, width: int = 72) -> ctk.CTkEntry:
-    return ctk.CTkEntry(
-        master,
-        textvariable=variable,
-        width=width,
-        height=34,
-        corner_radius=8,
-        font=F(14),
-        fg_color=CARD_2,
-        border_color=LINE,
-        border_width=1,
-        text_color=TEXT,
-        justify="right",
-    )
-
-
-def make_switch(master, text: str, variable: tk.BooleanVar) -> ctk.CTkSwitch:
-    return ctk.CTkSwitch(
-        master,
-        text=text,
-        variable=variable,
-        onvalue=True,
-        offvalue=False,
-        font=F(13),
-        text_color=TEXT,
-        progress_color=YELLOW,
-        button_color=TEXT,
-        button_hover_color="#E0E0E0",
-        fg_color=CARD_3,
-    )
-
-
-def make_label(master, text: str = "", size: int = 13, color: str = TEXT, bold: bool = False, **kw):
-    return ctk.CTkLabel(master, text=text, font=F(size, bold), text_color=color, **kw)
-
-
-def make_card(
-    master, title: str | None = None, action: tuple[str, Callable[[], None]] | None = None
-) -> tuple[ctk.CTkFrame, ctk.CTkFrame]:
-    """Abgerundete Karte mit optionalem Titel und einer Aktion rechts im Titel."""
-    card = ctk.CTkFrame(master, fg_color=CARD, corner_radius=16)
-    if title or action:
-        head = ctk.CTkFrame(card, fg_color="transparent")
-        head.pack(fill="x", padx=18, pady=(14, 0))
-        if title:
-            make_label(head, title.upper(), 11, TEXT_2, bold=True).pack(side="left")
-        if action:
-            make_button(head, action[0], action[1], "secondary", width=120, height=30).pack(
-                side="right"
-            )
-    body = ctk.CTkFrame(card, fg_color="transparent")
-    body.pack(fill="both", expand=True, padx=18, pady=(8, 16))
-    return card, body
-
-
-def labeled(master, label: str) -> ctk.CTkFrame:
-    """Kleines Feld mit Beschriftung darüber; der Inhalt kommt in den zurückgegebenen Rahmen."""
-    box = ctk.CTkFrame(master, fg_color="transparent")
-    make_label(box, label, 12, TEXT_2).pack(anchor="w")
-    inner = ctk.CTkFrame(box, fg_color="transparent")
-    inner.pack(anchor="w", pady=(4, 0))
-    box.inner = inner  # type: ignore[attr-defined]
-    return box
-
-
-def round_rect(canvas: tk.Canvas, x0, y0, x1, y1, r, **kw):
-    r = max(0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
-    points = [
-        x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
-        x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0,
-    ]
-    return canvas.create_polygon(points, smooth=True, **kw)
-
-
-class Choice(ctk.CTkFrame):
-    """Umschalter aus mehreren Knöpfen, der gewählte gelb wie am Karoo.
-
-    Eigenbau statt ``CTkSegmentedButton``: Der kennt nur eine Textfarbe — schwarz auf gelb
-    und weiß auf dunkelgrau gleichzeitig geht damit nicht.
-    """
-
-    def __init__(
-        self,
-        master,
-        options: list[tuple[str, str]],
-        command: Callable[[str], None] | None = None,
-        width: int = 130,
-    ) -> None:
-        super().__init__(master, fg_color=CARD_2, corner_radius=10)
-        self._command = command
-        self._value = options[0][0]
-        self._buttons: dict[str, ctk.CTkButton] = {}
-        for column, (key, label) in enumerate(options):
-            button = ctk.CTkButton(
-                self,
-                text=label,
-                width=width,
-                height=30,
-                corner_radius=8,
-                font=F(13, True),
-                command=lambda k=key: self.set(k, notify=True),
-            )
-            button.grid(row=0, column=column, padx=3, pady=3)
-            self._buttons[key] = button
-        self._paint()
-
-    def get(self) -> str:
-        return self._value
-
-    def set(self, key: str, notify: bool = False) -> None:
-        if key not in self._buttons:
-            return
-        self._value = key
-        self._paint()
-        if notify and self._command:
-            self._command(key)
-
-    def _paint(self) -> None:
-        for key, button in self._buttons.items():
-            selected = key == self._value
-            button.configure(
-                fg_color=YELLOW if selected else CARD_2,
-                hover_color=YELLOW_HOVER if selected else CARD_3,
-                text_color="#000000" if selected else TEXT_2,
-            )
 
 
 # ----------------------------------------------------------------------
@@ -268,7 +116,7 @@ class PlanToolApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         super().__init__(fg_color=BG)
         self.title(f"SegmentPacer Planer {__version__}")
-        height = max(740, min(920, self.winfo_screenheight() - 90))
+        height = max(740, min(960, self.winfo_screenheight() - 90))
         self.geometry(f"1280x{height}")
         self.minsize(1120, 740)
 
@@ -286,6 +134,11 @@ class PlanToolApp(ctk.CTk):
         self.remote_plans: list[RemotePlan] = []
         self.active: ActiveState | None = None
         self.active_error: str | None = None
+        #: Profil, wie es zuletzt auf dem Karoo stand. Bleibt auch ohne Karoo bekannt.
+        self.profil_karoo: Profil | None = None
+        #: Vom gerade verbundenen Karoo gelesen, nicht nur erinnert.
+        self.profil_gelesen = False
+        self._profil_laeuft = False
         #: Zeitstempel des Standes, auf dem die Bearbeitung im Editor beruht (H6).
         self.basis_millis = 0
         self._baseline = ""
@@ -313,9 +166,19 @@ class PlanToolApp(ctk.CTk):
         main.grid_columnconfigure(0, weight=1)
         main.grid_rowconfigure(2, weight=1)
 
-        self._build_header(main).grid(row=0, column=0, sticky="ew", padx=28, pady=(22, 6))
+        self.head_profile = self._build_profile_header(main)
+        self.head_plan = self._build_plan_header(main)
+        for head in (self.head_profile, self.head_plan):
+            head.grid(row=0, column=0, sticky="ew", padx=28, pady=(22, 6))
         self.tabs = Choice(
-            main, [("pacing", "Pacing"), ("nutrition", "Trinken & Gels")], self._show_page, 160
+            main,
+            [
+                ("profile", "Profil & Verpflegung"),
+                ("pacing", "Fester Plan: Pacing"),
+                ("nutrition", "Fester Plan: Trinken & Gels"),
+            ],
+            self._show_page,
+            205,
         )
         self.tabs.grid(row=1, column=0, sticky="w", padx=28, pady=(4, 14))
 
@@ -323,13 +186,14 @@ class PlanToolApp(ctk.CTk):
         pages.grid(row=2, column=0, sticky="nsew", padx=28)
         pages.grid_columnconfigure(0, weight=1)
         pages.grid_rowconfigure(0, weight=1)
+        self.page_profile = ProfilSeite(pages, self._update_profile_state)
         self.page_pacing = self._build_pacing_page(pages)
         self.page_nutrition = self._build_nutrition_page(pages)
-        self.page_pacing.grid(row=0, column=0, sticky="nsew")
-        self.page_nutrition.grid(row=0, column=0, sticky="nsew")
+        for page in (self.page_profile, self.page_pacing, self.page_nutrition):
+            page.grid(row=0, column=0, sticky="nsew")
 
         self._build_footer(main).grid(row=3, column=0, sticky="ew", padx=28, pady=(12, 20))
-        self._show_page("pacing")
+        self._show_page("profile")
 
     # ---------------------------- Seitenleiste ----------------------------
 
@@ -342,7 +206,7 @@ class PlanToolApp(ctk.CTk):
         brand = ctk.CTkFrame(side, fg_color="transparent")
         brand.grid(row=0, column=0, sticky="w", padx=22, pady=(24, 16))
         make_label(brand, "KAROO", 13, YELLOW, bold=True).pack(anchor="w")
-        make_label(brand, "Pacing-Pläne", 26, TEXT, bold=True).pack(anchor="w")
+        make_label(brand, "SegmentPacer", 26, TEXT, bold=True).pack(anchor="w")
 
         # Verbindung
         conn = ctk.CTkFrame(side, fg_color=CARD, corner_radius=16)
@@ -422,7 +286,21 @@ class PlanToolApp(ctk.CTk):
 
     # ------------------------------- Kopf -------------------------------
 
-    def _build_header(self, master) -> ctk.CTkFrame:
+    def _build_profile_header(self, master) -> ctk.CTkFrame:
+        head = ctk.CTkFrame(master, fg_color="transparent")
+        head.grid_columnconfigure(0, weight=1)
+        make_label(head, "Profil & Verpflegung", 28, TEXT, bold=True, height=50).grid(
+            row=0, column=0, sticky="w", padx=(11, 0)
+        )
+        self.lbl_profile_state = make_label(head, "", 12, TEXT_2, anchor="w", justify="left")
+        self.lbl_profile_state.grid(row=1, column=0, sticky="w", padx=(6, 0))
+        self.btn_profile_load = make_button(
+            head, "Werte vom Karoo holen", self._take_profile, "ghost", 180
+        )
+        self.btn_profile_load.grid(row=0, column=1, rowspan=2, sticky="e")
+        return head
+
+    def _build_plan_header(self, master) -> ctk.CTkFrame:
         head = ctk.CTkFrame(master, fg_color="transparent")
         head.grid_columnconfigure(0, weight=1)
 
@@ -643,12 +521,31 @@ class PlanToolApp(ctk.CTk):
             height=50,
             font=F(15, True),
         )
-        self.btn_upload.grid(row=0, column=1, sticky="e")
+        self.btn_profile = make_button(
+            foot, "▲   Profil auf den Karoo übertragen", self._send_profile, "primary",
+            width=360, height=50, font=F(15, True),
+        )
+        for button in (self.btn_upload, self.btn_profile):
+            button.grid(row=0, column=1, sticky="e")
         return foot
 
     def _show_page(self, key: str) -> None:
+        """Zeigt eine Seite samt Kopf und Knopf. Die übrigen sind auch mit Tab nicht erreichbar."""
         self.tabs.set(key)
-        (self.page_pacing if key == "pacing" else self.page_nutrition).tkraise()
+        profile = key == "profile"
+        for widget, visible in (
+            (self.page_profile, profile),
+            (self.page_pacing, key == "pacing"),
+            (self.page_nutrition, key == "nutrition"),
+            (self.head_profile, profile),
+            (self.head_plan, not profile),
+            (self.btn_profile, profile),
+            (self.btn_upload, not profile),
+        ):
+            if visible:
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     # ==================================================================
     # Formular <-> Plan
@@ -1008,7 +905,7 @@ class PlanToolApp(ctk.CTk):
         food = [i for i in issues if i.category == "nutrition"]
         for label, found in ((self.lbl_segment_issues, pacing), (self.lbl_point_issues, food)):
             text = "\n".join(f"{'✕' if i.is_error else '!'}  {i.message}" for i in found)
-            label.configure(text=text, text_color=RED if has_errors(found) else ORANGE)
+            label.configure(text=text, text_color=RED_TEXT if has_errors(found) else ORANGE)
 
     # ==================================================================
     # Dateien
@@ -1196,6 +1093,7 @@ class PlanToolApp(ctk.CTk):
         self.serial = auswahl.serial
         if self.serial != previous:
             self._geraet_gen += 1
+            self.profil_gelesen = False
         self.devices = {s.label: s.serial for s in auswahl.waehlbar}
         if len(auswahl.waehlbar) > 1:
             # Mehrere passende Karoos: der Nutzer wählt; keine stille Auswahl.
@@ -1228,6 +1126,7 @@ class PlanToolApp(ctk.CTk):
         self.remote_plans = []
         self.active = None
         self.active_error = None
+        self.profil_gelesen = False
         model = self.device_models.get(serial)
         self._set_connection(model, app=self.app_cache.get(serial))
         self._render_remote()
@@ -1260,10 +1159,12 @@ class PlanToolApp(ctk.CTk):
             self.btn_upload.configure(state="disabled", fg_color=CARD_3)
             self._render_remote()
             self._render_active()
+        self._update_profile_state()
 
     def _reload_device_state(self) -> None:
         self._refresh_remote()
         self._refresh_active()
+        self._refresh_profile()
 
     def _save_ride_log(self) -> None:
         """Holt das Fahrtprotokoll der Extension vom Karoo und legt es am PC ab.
@@ -1368,7 +1269,8 @@ class PlanToolApp(ctk.CTk):
             make_label(
                 self.plan_list, "Noch keine Pläne auf dem Karoo.", 12, TEXT_3
             ).pack(anchor="w", padx=12, pady=8)
-        active_id = self.active.linked_id if self.active else None
+        # Rechnet der Karoo live, ist auch der verknüpfte Plan nicht aktiv, sondern nur gespeichert.
+        active_id = self.active.linked_id if self.active and not self._live_mode() else None
         for entry in self.remote_plans:
             self._plan_card(entry, entry.plan is not None and entry.plan.id == active_id)
 
@@ -1389,7 +1291,7 @@ class PlanToolApp(ctk.CTk):
             make_label(head, "●  aktiv", 12, GREEN, bold=True).pack(side="right")
         if plan is None:
             make_label(
-                card, f"Nicht lesbar: {entry.error}", 12, RED, anchor="w",
+                card, f"Nicht lesbar: {entry.error}", 12, RED_TEXT, anchor="w",
                 justify="left", wraplength=290,
             ).pack(fill="x", padx=14)
         else:
@@ -1426,6 +1328,7 @@ class PlanToolApp(ctk.CTk):
             return
         self.current_file = None
         self._show_plan(entry.plan, "karoo-plan", f"Vom Karoo geladen · {entry.filename}")
+        self._show_plan_page()
         self._status(f"„{entry.plan.name}“ vom Karoo geladen")
 
     def _activate_remote(self, entry: RemotePlan) -> None:
@@ -1434,7 +1337,8 @@ class PlanToolApp(ctk.CTk):
             return
         if not ConfirmDialog(
             self, "Plan aktivieren?",
-            f"„{plan.name}“ ersetzt die aktuellen Einstellungen auf dem Karoo.",
+            f"„{plan.name}“ ersetzt den bisher aktiven Plan auf dem Karoo."
+            + (f"\n\n{STATT_AUTOMATIK}" if self._live_mode() else ""),
             "Aktivieren",
         ).ask():
             return
@@ -1469,8 +1373,8 @@ class PlanToolApp(ctk.CTk):
             if is_active:
                 # Die App führt den Namen des aktiven Plans zusätzlich in ihren
                 # Einstellungen; erneutes Aktivieren bringt ihn dort auf Stand und wird
-                # zurückgelesen, damit ein Fehlschlag nicht still bleibt.
-                aktivieren_und_pruefen(adb, renamed)
+                # zurückgelesen, damit ein Fehlschlag nicht still bleibt. Der Modus bleibt.
+                aktivieren_und_pruefen(adb, renamed, modus_behalten=True)
             return renamed
 
         def done(renamed) -> None:
@@ -1525,9 +1429,12 @@ class PlanToolApp(ctk.CTk):
             self._render_active()
             self._render_remote()
             # Automatisch in den Editor — aber nur, wenn dort nichts Eigenes liegt. Eine
-            # Meldung nur beim ersten Laden; sonst überschriebe sie etwa „übertragen“.
+            # Meldung nur beim ersten Laden und nur, wenn der Editor offen ist; sonst
+            # überschriebe sie etwa „übertragen“.
             if self.origin in ("default", "karoo-active") and not self._is_dirty():
-                self._load_active(announce=self.origin == "default")
+                self._load_active(
+                    announce=self.origin == "default" and self.tabs.get() != "profile"
+                )
 
         def failed(message: str) -> None:
             if gen != self._geraet_gen:
@@ -1552,7 +1459,13 @@ class PlanToolApp(ctk.CTk):
             return
         settings = state.plan.settings
         summary = f"{len(settings.segments)} Segmente · {len(settings.nutrition.points)} Gels"
-        if state.linked_id:
+        if self._live_mode():
+            self.lbl_active_name.configure(text=MODI[self.profil_karoo.modus][0])
+            text = "Die Wattvorgabe kommt live aus der Strecke."
+            if state.linked_id:
+                text += f"\n„{state.plan.name}“ ist gespeichert, wird aber nicht benutzt."
+            self.lbl_active_info.configure(text=text)
+        elif state.linked_id:
             self.lbl_active_name.configure(text=state.plan.name)
             self.lbl_active_info.configure(text=summary)
         else:
@@ -1565,6 +1478,11 @@ class PlanToolApp(ctk.CTk):
     def _load_active_clicked(self) -> None:
         if self.active and self._confirm_discard():
             self._load_active()
+            self._show_plan_page()
+
+    def _show_plan_page(self) -> None:
+        if self.tabs.get() == "profile":
+            self._show_page("pacing")
 
     def _load_active(self, announce: bool = True) -> None:
         state = self.active
@@ -1581,6 +1499,121 @@ class PlanToolApp(ctk.CTk):
         self._show_plan(plan, "karoo-active", text)
         if announce:
             self._status(f"Aktiven Stand geladen: {plan.name}")
+
+    # ------------------------------ Profil ------------------------------
+
+    def _live_mode(self) -> bool:
+        """Der verbundene Karoo rechnet live und fährt nicht nach einem festen Plan."""
+        return self.profil_gelesen and self.profil_karoo.modus != "PLAN"
+
+    def _profile_possible(self) -> bool:
+        return bool(self.serial) and ist_aktuell(self.app_cache.get(self.serial) or AppStand(None))
+
+    def _update_profile_state(self) -> None:
+        """Sagt, ob die Werte im Formular die des Karoo sind, und stellt die Knöpfe danach."""
+        profil, _ = self.page_profile.lies()
+        anders = unterschiede(self.profil_karoo, profil) if self.profil_karoo else []
+        farbe = TEXT_2
+        if self.serial and not self._profile_possible():
+            text, farbe = f"Profil und Verpflegung braucht die Karoo-App {EMPFOHLENE_APP_VERSION}", ORANGE
+        elif self.profil_karoo is None:
+            text = "Noch nie übertragen. Die Werte bleiben auf diesem PC gespeichert."
+        elif anders:
+            liste = ", ".join(anders[:3]) + (f" und {len(anders) - 3} mehr" if len(anders) > 3 else "")
+            text, farbe = f"●  Noch nicht übertragen. Auf dem Karoo steht: {liste}", ORANGE
+        elif self.profil_gelesen:
+            text = "Stimmt mit dem Karoo überein"
+        else:
+            text = "So steht es seit dem letzten Verbinden auf dem Karoo"
+        self.lbl_profile_state.configure(text=text, text_color=farbe)
+
+        bereit = self._profile_possible() and not self._profil_laeuft
+        self.btn_profile.configure(
+            state="normal" if bereit else "disabled", fg_color=YELLOW if bereit else CARD_3,
+            text="Übertrage …" if self._profil_laeuft else "▲   Profil auf den Karoo übertragen",
+        )
+        self.btn_profile_load.configure(state="normal" if self.profil_gelesen and anders else "disabled")
+
+    def _refresh_profile(self) -> None:
+        if not self._profile_possible() or self._profil_laeuft:
+            return
+        adb = self._adb()
+        gen = self._geraet_gen
+
+        def done(karoo) -> None:
+            # Läuft inzwischen eine Übertragung, liest sie selbst zurück.
+            if gen == self._geraet_gen and not self._profil_laeuft:
+                self._apply_profile(karoo)
+
+        def failed(message: str) -> None:
+            if gen == self._geraet_gen:
+                self._status(f"Profil nicht gelesen: {message}")
+
+        self._background(adb.export_profile, done, None, failed)
+
+    def _apply_profile(self, karoo: Profil) -> None:
+        """Der Stand des Karoo ist da. Ins Formular kommt er nur, wenn dort nichts Eigenes steht."""
+        hier, fehler = self.page_profile.lies()
+        neu = hier if fehler else abgleich(hier, self.profil_karoo, karoo)
+        if neu != hier:
+            self.page_profile.zeige(neu)
+        self.profil_karoo = karoo
+        self.profil_gelesen = True
+        self._save_tool_settings()
+        self._update_profile_state()
+        self._render_active()
+        self._render_remote()
+
+    def _take_profile(self) -> None:
+        if self.profil_karoo:
+            self.page_profile.zeige(self.profil_karoo)
+            self._save_tool_settings()
+            self._update_profile_state()
+
+    def _send_profile(self) -> None:
+        if self._profil_laeuft or not self._profile_possible():
+            return
+        profil, fehler = self.page_profile.lies()
+        if fehler:
+            self.page_profile.markiere_fehler()
+            AlertDialog(self, "Eingaben prüfen", "\n".join(fehler)).ask()
+            return
+        adb = self._adb()
+        gen = self._geraet_gen
+        bekannt = self.profil_karoo
+        nochmal = {"senden": False}
+
+        def done(ergebnis) -> None:
+            gesendet, karoo = ergebnis
+            if gen != self._geraet_gen:
+                return
+            self._apply_profile(karoo)
+            if gesendet:
+                self._status("Profil und Verpflegung übertragen und geprüft")
+                return
+            nochmal["senden"] = ConfirmDialog(
+                self, "Überschreiben?",
+                "Auf dem Karoo wurde inzwischen etwas geändert. Dort steht jetzt: "
+                + ", ".join(unterschiede(karoo, profil)),
+                "Überschreiben", danger=True,
+            ).ask()
+
+        def finish() -> None:
+            self._profil_laeuft = False
+            self._update_profile_state()
+            if nochmal["senden"]:
+                self._send_profile()
+
+        def failed(_message: str) -> None:
+            self._profil_laeuft = False
+            self._refresh_profile()
+
+        self._profil_laeuft = True
+        self._update_profile_state()
+        self._background(
+            lambda: profil_uebertragen_und_pruefen(adb, profil, bekannt),
+            done, "Übertragung fehlgeschlagen", failed, finish,
+        )
 
     # ---------------------------- Übertragen ----------------------------
 
@@ -1609,7 +1642,7 @@ class PlanToolApp(ctk.CTk):
         if not ConfirmDialog(
             self,
             "Hinweise vor dem Übertragen" if warnings else "Übertragen?",
-            sendedialog_text(plan, warnings),
+            sendedialog_text(plan, warnings, statt_automatik=self._live_mode()),
             "Übertragen",
         ).ask():
             return
@@ -1688,20 +1721,44 @@ class PlanToolApp(ctk.CTk):
             "Beenden", danger=True,
         ).ask():
             return
+        self._save_tool_settings()
         self.destroy()
 
     def _load_tool_settings(self) -> None:
+        """Pfad zu adb und das Profil vom letzten Mal, auch wenn kein Karoo dranhängt."""
         try:
             data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-            self.adb_path = data.get("adbPath") or None
-        except (OSError, json.JSONDecodeError):
-            self.adb_path = None
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict):
+            data = {}
+        self.adb_path = data.get("adbPath") or None
+        self.profil_karoo = _gemerktes_profil(data.get("profilKaroo"))
+        self.page_profile.zeige(_gemerktes_profil(data.get("profil")) or Profil())
+        self.page_profile.var_dauer.set(str(data.get("dauer") or ""))
+        self._update_profile_state()
 
     def _save_tool_settings(self) -> None:
+        profil, _ = self.page_profile.lies()
+        data = {
+            "adbPath": self.adb_path,
+            "profil": json.loads(profil.to_json()),
+            "profilKaroo": json.loads(self.profil_karoo.to_json()) if self.profil_karoo else None,
+            "dauer": self.page_profile.var_dauer.get().strip(),
+        }
+        neben = SETTINGS_FILE.with_name(SETTINGS_FILE.name + ".tmp")
         try:
-            SETTINGS_FILE.write_text(json.dumps({"adbPath": self.adb_path}), encoding="utf-8")
-        except OSError:
-            pass  # Merken des Pfads ist Komfort, kein Muss
+            neben.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+            neben.replace(SETTINGS_FILE)
+        except OSError as exc:
+            self._status(f"Die Werte konnten auf diesem PC nicht gespeichert werden: {exc}")
+
+
+def _gemerktes_profil(daten) -> Profil | None:
+    try:
+        return Profil.from_json(json.dumps(daten))
+    except ProfilFehler:
+        return None
 
 
 # ----------------------------------------------------------------------
@@ -1722,7 +1779,7 @@ class _Modal(ctk.CTkToplevel):
         make_label(self, title, 19, TEXT, bold=True).pack(anchor="w", padx=24, pady=(20, 2))
         self.body = ctk.CTkFrame(self, fg_color="transparent")
         self.body.pack(fill="both", expand=True, padx=24, pady=(8, 6))
-        self.lbl_error = make_label(self, "", 12, RED, anchor="w", justify="left", wraplength=380)
+        self.lbl_error = make_label(self, "", 12, RED_TEXT, anchor="w", justify="left", wraplength=380)
 
     def _run(self, ok_text: str, kind: str = "primary", cancel: bool = True, focus=None):
         self.lbl_error.pack(fill="x", padx=24)

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SegmentPacer</string>
-    <string name="settings_title">Pacing &amp; Metriken</string>
 
     <!-- Data Fields -->
     <string name="data_type_rolling_power_name">Rolling Power</string>
@@ -43,25 +42,145 @@
     <string name="field_wprime_missing_setup">CP fehlt • Setup ⚙</string>
     <string name="field_wprime_model_fmt">W′ %1$s kJ · CP %2$d W</string>
 
-    <!-- Athleten-Einstellungen -->
-    <string name="athlete_title">Athletenwerte (W′)</string>
-    <string name="athlete_hint">Diese Werte gehören zu dir, nicht zum Rennen: Sie bleiben beim Wechsel des Plans unverändert. CP ist die Leistung, die du dauerhaft halten kannst; W′ ist der Vorrat darüber hinaus. Beide Felder leer lassen heißt: keine W′-Berechnung.</string>
-    <string name="label_critical_power">Critical Power CP (W):</string>
+    <!--
+      Live-Rechnung: Felder. Der Kopf sagt, wie die Zahl zu lesen ist. In die Unterzeile passen auf
+      einem halben Feld rund 26 Zeichen.
+    -->
+    <string name="live_header_time_trial">⚙ ZIEL W</string>
+    <string name="live_header_to_top">⚙ MAX BIS OBEN</string>
+    <string name="live_header_to_finish">⚙ MAX BIS ZIEL</string>
+    <string name="live_style_time_trial">Zeitfahren</string>
+    <string name="live_style_race">Rennen</string>
+    <string name="live_no_profile">CP fehlt • Setup ⚙</string>
+    <string name="live_no_route">Keine Route geladen</string>
+    <string name="live_computing">Rechne …</string>
+    <string name="live_finished">Im Ziel</string>
+    <string name="live_before_start_fmt">Zum Start · etwa %1$s</string>
+    <string name="live_all_out">Alles geben!</string>
+    <string name="live_left_fmt">noch %1$s</string>
+    <string name="live_left_time_fmt">noch %1$s · %2$s</string>
+    <string name="live_spare_fmt">noch %1$s · %2$d W frei</string>
+    <string name="live_over_fmt">noch %1$s · %2$d W zu viel</string>
+    <string name="live_next_climb_fmt">Berg in %1$s: %2$d W</string>
+    <plurals name="live_attacks_fmt">
+        <item quantity="one">≈ %1$d Antritt</item>
+        <item quantity="other">≈ %1$d Antritte</item>
+    </plurals>
+    <string name="live_minutes_seconds_fmt">%1$d:%2$02d min</string>
+    <string name="live_minutes_fmt">%1$d min</string>
+    <string name="live_hours_fmt">%1$d:%2$02d h</string>
+    <string name="live_meters_fmt">%1$d m</string>
+
+    <!--
+      Live-Rechnung: Meldungen. Der Karoo setzt die Überschrift in Großbuchstaben und schneidet sie nach
+      rund 17 Zeichen ab, darunter passen zwei Zeilen mit je rund 17 Zeichen. Am Gerät gemessen
+      („Koffein-Gel nehmen“ ist schon zu breit); die Längen prüft LiveTextsTest.
+    -->
+    <string name="live_hill_climb">Bergzeitfahren</string>
+    <string name="live_alert_start_title_fmt">Start mit %1$d W</string>
+    <string name="live_alert_start_detail_fmt">%1$s, etwa %2$s</string>
+    <string name="live_alert_climbs_fmt">%1$d Anstiege, etwa %2$s</string>
+    <string name="live_alert_climbs_one_fmt">1 Anstieg, etwa %1$s</string>
+    <string name="live_alert_climbs_none_fmt">ohne lange Berge, etwa %1$s</string>
+    <string name="live_alert_climb_title_fmt">Berg: bis %1$d W</string>
+    <string name="live_alert_climb_detail_fmt">%1$s, %2$d Hm, etwa %3$s</string>
+    <string name="live_alert_drink_title">Trinken</string>
+    <string name="live_alert_drink_bottle_title_fmt">Trinken, Flasche %1$d</string>
+    <string name="live_alert_drink_detail_fmt">%1$d große Schlucke, danach %2$s</string>
+    <string name="live_alert_gel_title">Gel nehmen</string>
+    <string name="live_alert_caffeine_title">Koffein-Gel</string>
+    <string name="live_alert_gel_drink_fmt">dazu %1$d große Schlucke trinken</string>
+    <string name="live_alert_gel_detail_fmt">%1$d g Kohlenhydrate</string>
+    <string name="live_alert_gel_repeat">Erinnerung: eben war es fällig</string>
+    <string name="live_alert_reserve_title_fmt">Noch %1$d %% Reserve</string>
+    <string name="live_alert_reserve_detail_fmt">Unter %1$d W erholt sie sich</string>
+    <string name="live_alert_finale_title_fmt">Noch %1$s</string>
+    <string name="live_alert_finale_detail_fmt">%1$d %% Reserve, allein bis %2$d W</string>
+    <string name="live_bottle_empty">leer</string>
+    <string name="live_bottle_half">halb voll</string>
+    <string name="live_bottle_fraction_fmt">%1$d/%2$d voll</string>
+
+    <!-- Hauptmenü -->
+    <string name="section_course">Geladene Strecke</string>
+    <string name="course_no_profile">Für eine Vorgabe fehlt im Profil noch CP oder FTP.</string>
+    <string name="course_no_route">Keine Route geladen. Dann gibt es keine Wattvorgabe. Trinken und Gels meldet die App trotzdem.</string>
+    <string name="course_start_fmt">Start mit %1$d W, etwa %2$s</string>
+    <string name="course_next_climb_fmt">Erster Berg nach %1$s: bis %2$d W</string>
+    <string name="section_mode">Woher kommt die Vorgabe?</string>
+    <string name="mode_auto">Automatisch nach der Strecke</string>
+    <string name="mode_time_trial">Zeitfahren</string>
+    <string name="mode_race">Rennen</string>
+    <string name="mode_plan">Fester Plan</string>
+    <string name="mode_auto_hint">Geht es fast nur bergauf, rechnet die App ein Zeitfahren, sonst ein Rennen. Dafür muss eine Route geladen sein.</string>
+    <string name="mode_time_trial_hint">Die Zahl ist die Vorgabe: so verteilt, dass die Reserve genau bis ins Ziel reicht.</string>
+    <string name="mode_race_hint">Die Zahl ist eine Obergrenze: am Berg bis zur Kuppe, sonst allein bis ins Ziel. Weniger ist immer erlaubt.</string>
+    <string name="mode_plan_hint">Feste Zielwatt je Abschnitt aus dem aktiven Plan, mit dessen Erinnerungen.</string>
+    <string name="plan_title">Fester Plan</string>
+    <string name="plan_none">Kein Plan aktiv</string>
+    <string name="plan_not_in_use">Gerade rechnet die App live. Der Plan gilt erst, wenn du im Hauptmenü „Fester Plan“ wählst.</string>
+
+    <!-- Verpflegung -->
+    <string name="fuel_title">Verpflegung</string>
+    <string name="fuel_hint">Trag ein, was du auf der Fahrt dabei hast, auch Flaschen, die dir unterwegs gereicht werden. Wann etwas dran ist, folgt aus deinem laufenden Verbrauch.</string>
+    <string name="label_bottles">Flaschen</string>
+    <string name="label_bottle_ml">Größe je Flasche (ml)</string>
+    <string name="label_bottle_carbs">Kohlenhydrate je Flasche (g)</string>
+    <string name="label_gels">Gels ohne Koffein</string>
+    <string name="label_caffeine_gels">Gels mit Koffein</string>
+    <string name="label_gel_carbs">Kohlenhydrate je Gel (g)</string>
+    <string name="label_max_carbs">Verträglich je Stunde (g)</string>
+    <string name="hint_none">0</string>
+    <string name="fuel_max_carbs_hint">Üblich sind 60 bis 90 g. Mehr nur, wenn du es im Training geübt hast.</string>
+    <string name="fuel_enabled">Trinken und Gels melden</string>
+    <string name="fuel_total_fmt">Dabei: %1$d g Kohlenhydrate und %2$s l.</string>
+    <string name="fuel_lasts_fmt">Das reicht für etwa %1$s.</string>
+    <string name="fuel_need_fmt">Geladene Strecke, etwa %1$s: Sinnvoll sind rund %2$d g und %3$s bis %4$s l.</string>
+    <string name="fuel_not_needed_fmt">Geladene Strecke, etwa %1$s: So kurz brauchst du unterwegs nichts.</string>
+    <string name="fuel_fits">Das passt.</string>
+    <string name="fuel_missing_fmt">Es fehlen rund %1$d g.</string>
+    <string name="fuel_missing_drink">Zu trinken ist wenig dabei.</string>
+    <string name="fuel_nothing">Noch nichts eingetragen, deshalb kommen keine Meldungen.</string>
+    <string name="fuel_nothing_short">Noch nichts eingetragen</string>
+    <string name="fuel_summary_bottles_fmt">%1$d × %2$d ml mit %3$d g</string>
+    <string name="fuel_summary_gel_fmt">1 Gel mit %1$d g</string>
+    <string name="fuel_summary_gels_fmt">%1$d Gels mit %2$d g</string>
+    <string name="fuel_summary_off_fmt">Meldungen aus · %1$s</string>
+
+    <!-- Profil -->
+    <string name="athlete_title">Profil</string>
+    <string name="athlete_hint">Aus diesen Werten entsteht jede Vorgabe, halte sie aktuell. CP ist die Leistung, die du dauerhaft halten kannst, W′ der Vorrat darüber.</string>
+    <string name="label_critical_power">CP, kritische Leistung (W)</string>
     <string name="hint_critical_power">z. B. 250</string>
-    <string name="label_w_prime">W′ Kapazität (kJ):</string>
+    <string name="label_w_prime">W′ (kJ)</string>
     <string name="hint_w_prime">z. B. 17,5</string>
+    <string name="label_ftp">FTP (W), zählt nur ohne CP</string>
+    <string name="hint_ftp">z. B. 245</string>
+    <string name="label_rider_kg">Körpergewicht (kg)</string>
+    <string name="hint_rider_kg">leer = aus dem Karoo-Profil</string>
+    <string name="label_bike_kg">Rad mit Flaschen und Kleidung (kg)</string>
+    <string name="error_range_fmt">Bitte %1$s bis %2$s eingeben</string>
     <string name="athlete_summary_fmt">Damit hältst du %1$d W rechnerisch %2$d:%3$02d min durch.</string>
-    <string name="athlete_summary_missing">Ohne beide Werte bleibt das W′-Feld leer.</string>
-    <string name="section_w_prime_model">Erholungsmodell</string>
+    <string name="athlete_missing">Ohne CP oder FTP gibt es keine Vorgabe.</string>
+    <string name="athlete_uses_ftp_fmt">Ohne CP rechnet die App mit der FTP, also %1$d W.</string>
+    <string name="athlete_uses_w_prime_fmt">Ohne W′ rechnet sie mit vorsichtigen %1$s kJ.</string>
+    <string name="athlete_cp_ftp_apart">CP und FTP liegen weit auseinander. Stimmen beide?</string>
+    <string name="athlete_summary_empty">Bitte ausfüllen</string>
+    <string name="athlete_summary_cp_fmt">CP %1$d W</string>
+    <string name="athlete_summary_ftp_fmt">FTP %1$d W</string>
+    <string name="athlete_summary_w_prime_fmt">W′ %1$s kJ</string>
+    <string name="athlete_summary_weight_fmt">%1$s kg</string>
+    <!-- Nach einer Fahrt, die mit den eingetragenen Werten nicht möglich gewesen wäre. -->
+    <string name="athlete_cp_hint_fmt">Eine deiner Fahrten war mit einer CP von %1$d W nicht möglich. Nötig waren mindestens %2$d W. Eine zu niedrige CP bremst dich unnötig.</string>
+    <string name="athlete_cp_hint_short_fmt">CP prüfen: mindestens %1$d W</string>
+    <string name="btn_take_cp_fmt">CP %1$d W eintragen</string>
+    <string name="btn_dismiss_cp_hint">Hinweis ausblenden</string>
+    <string name="section_w_prime_model">Erholung von W′ in festen Plänen</string>
     <string name="model_skiba_ode">Skiba 2015 — Standard, richtig für Anstiege und Zeitfahren</string>
     <string name="model_skiba_2012">Skiba 2012 — nur für Intervalle</string>
     <string name="model_bartram">Bartram 2018 — nur für Intervalle, Spitzensportler</string>
-    <string name="w_prime_model_hint">Die unteren beiden rechnen auch über CP mit Erholung. In langen Anstiegen zeigen sie deshalb zu viel Reserve.</string>
-    <string name="wprime_alerts_enabled">Warnen, wenn W′ die Segmentgrenze unterschreitet</string>
-    <string name="wprime_sound_enabled">Warnton</string>
-    <string name="btn_open_athlete">⚡ Athletenwerte</string>
-    <string name="error_invalid_critical_power_fmt">CP muss zwischen %1$d und %2$d W liegen.</string>
-    <string name="error_invalid_w_prime_fmt">W′ muss zwischen %1$d und %2$d kJ liegen.</string>
+    <string name="w_prime_model_hint">Die unteren beiden zeigen in langen Anstiegen zu viel Reserve. Die automatische Vorgabe hat ihr eigenes, genaueres Modell.</string>
+    <string name="wprime_alerts_enabled">Warnen, wenn die Reserve knapp wird</string>
+    <string name="wprime_sound_enabled">Ton bei Start, Anstieg und Warnung</string>
     <!--
       Einfaches Prozentzeichen: Diese beiden Texte werden direkt angezeigt (Layout bzw.
       getString ohne Argumente). Mit "%%" stand im Dialog wörtlich "%%" auf dem Schirm.
@@ -170,15 +289,13 @@
     <string name="btn_segment_prev">◀ Zurück</string>
     <string name="btn_segment_auto">Auto</string>
     <string name="btn_segment_next">Vor ▶</string>
-    <string name="section_reminders">Erinnerungen</string>
-    <string name="section_athlete_and_plans">Athlet &amp; Pläne</string>
+    <string name="section_reminders">Erinnerungen im Plan</string>
     <!-- Kurz halten: auf dem schmalen Karoo-Display bricht laengerer Text um. -->
     <string name="btn_open_hydration">💧 Trinken</string>
     <string name="btn_open_hydration_on_fmt">💧 Trinken · %1$d min</string>
     <string name="btn_open_nutrition">🍫 Ernährung</string>
     <string name="btn_open_nutrition_on_fmt">🍫 Ernährung · %1$d Gels</string>
-    <string name="btn_open_athlete_on_fmt">⚡ %1$d W · %2$s kJ</string>
-    <string name="btn_open_plans">📋 Pläne</string>
+    <string name="btn_open_plans">📋 Pläne verwalten</string>
 
     <!-- Plan-Bibliothek -->
     <string name="plans_title">Pläne</string>

@@ -1,5 +1,7 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.LiveCoach
+
 /**
  * Stand einer laufenden Fahrt, wie er alle paar Sekunden gesichert wird.
  *
@@ -27,5 +29,7 @@ data class RideSnapshot(
     /** Intervall, auf das sich [hydrationIndex] bezieht. */
     val hydrationIntervalMinutes: Int,
     val segmentPin: SegmentResolver.State?,
-    val wPrimeAlarm: WPrimeAlarm.State
+    val wPrimeAlarm: WPrimeAlarm.State,
+    /** Reserve, Ermüdung und Verpflegung der Live-Rechnung; `null` mit festem Plan. */
+    val live: LiveCoach.State? = null
 )

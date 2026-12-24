@@ -1,7 +1,10 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.FuelSupply
+import io.hammerhead.rollingpower.live.LiveOutput
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.AthleteSettings
+import io.hammerhead.rollingpower.model.PacingMode
 import java.util.Locale
 
 /**
@@ -51,9 +54,11 @@ data class TickTrace(
     val wPrimePercent: Double?,
     val depleting: Boolean,
     val hydrationIndex: Long?,
-    val nutritionFired: Int
+    val nutritionFired: Int,
+    /** Live-Rechnung, `null` mit festem Plan. */
+    val live: LiveOutput? = null
 ) {
-    fun toLine(): String = StringBuilder(320)
+    fun toLine(): String = StringBuilder(420)
         .kv("ride", ride.toString())
         .kv("rt", rideTimeSeconds?.toString())
         .kv("rtSrc", rideTimeSource)
@@ -89,6 +94,18 @@ data class TickTrace(
         .kv("dep", flag(depleting))
         .kv("hydIdx", hydrationIndex?.toString())
         .kv("nutFired", nutritionFired.toString())
+        .kv("live", live?.status?.name)
+        .kv("style", live?.style?.name)
+        .kv("sect", live?.section)
+        .kv("avg", num(live?.smoothedWatts, 1))
+        .kv("ox", num(live?.oxygenWatts, 1))
+        .kv("goal", num(live?.goalMeters, 0))
+        .kv("goalS", num(live?.goalSeconds, 0))
+        .kv("left", num(live?.secondsLeft, 0))
+        .kv("fat", num(live?.fatigue, 3))
+        .kv("climb", live?.nextClimb?.let { "${num(it.metersAhead, 0)}m@${num(it.watts, 0)}W" })
+        .kv("burn", num(live?.carbsBurned, 1))
+        .kv("eat", num(live?.carbsEaten, 0))
         .toString()
         .trimEnd()
 
@@ -97,16 +114,30 @@ data class TickTrace(
          * Kopfzeile: womit gerechnet wird. Steht vor jedem Abschnitt, damit sich die Sekundenzeilen
          * ohne Blick in die Einstellungen nachrechnen lassen — auch das W′-Modell steht hier.
          */
-        fun header(version: String, athlete: AthleteSettings, settings: AppSettings): String {
+        fun header(
+            version: String,
+            athlete: AthleteSettings,
+            settings: AppSettings,
+            mode: PacingMode = PacingMode.PLAN,
+            supply: FuelSupply? = null
+        ): String {
             val segments = settings.segments.joinToString(",") { s ->
                 "${num(s.startKm, 3)}-${num(s.endKm, 3)}:${s.targetWatts}" +
                     (s.wPrimeFloorPercent?.let { "/w$it" } ?: "")
             }
-            return StringBuilder(256)
+            val fuel = supply?.let {
+                "${it.bottles}x${num(it.bottleMl, 0)}ml/${num(it.bottleCarbs, 0)}g+" +
+                    "${it.gels}+${it.caffeineGels}x${num(it.gelCarbs, 0)}g@${num(it.maxCarbsPerHour, 0)}"
+            }
+            return StringBuilder(320)
                 .append("HEAD ")
                 .kv("version", version)
+                .kv("mode", mode.name)
                 .kv("cp", athlete.criticalPowerWatts.toString())
                 .kv("w0", athlete.wPrimeJoule.toString())
+                .kv("ftp", athlete.ftpWatts.toString())
+                .kv("kg", "${num(athlete.riderKg, 1)}+${num(athlete.bikeKg, 1)}")
+                .kv("fuel", fuel)
                 .kv("model", athlete.model.name)
                 .kv("wAlerts", flag(athlete.alertsEnabled))
                 .kv("window", settings.rollingWindowSeconds.toString())

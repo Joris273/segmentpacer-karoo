@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_dark"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            style="@style/Pacer.Title"
+            android:text="@string/fuel_title" />
+
+        <TextView
+            style="@style/Pacer.Hint"
+            android:text="@string/fuel_hint" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_bottles"
+            android:text="@string/label_bottles" />
+
+        <EditText
+            android:id="@+id/et_bottles"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number"
+            android:hint="@string/hint_none" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_bottle_ml"
+            android:text="@string/label_bottle_ml" />
+
+        <EditText
+            android:id="@+id/et_bottle_ml"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_bottle_carbs"
+            android:text="@string/label_bottle_carbs" />
+
+        <EditText
+            android:id="@+id/et_bottle_carbs"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number"
+            android:hint="@string/hint_none" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_gels"
+            android:text="@string/label_gels" />
+
+        <EditText
+            android:id="@+id/et_gels"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number"
+            android:hint="@string/hint_none" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_caffeine_gels"
+            android:text="@string/label_caffeine_gels" />
+
+        <EditText
+            android:id="@+id/et_caffeine_gels"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number"
+            android:hint="@string/hint_none" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_gel_carbs"
+            android:text="@string/label_gel_carbs" />
+
+        <EditText
+            android:id="@+id/et_gel_carbs"
+            style="@style/Pacer.Input"
+            android:imeOptions="actionNext"
+            android:inputType="number" />
+
+        <TextView
+            android:id="@+id/tv_fuel_summary"
+            style="@style/Pacer.Hint"
+            android:background="@color/surface_dark"
+            android:padding="10dp"
+            android:textColor="@color/accent_green"
+            android:textSize="14sp" />
+
+        <TextView
+            style="@style/Pacer.Label"
+            android:labelFor="@id/et_max_carbs"
+            android:text="@string/label_max_carbs" />
+
+        <EditText
+            android:id="@+id/et_max_carbs"
+            style="@style/Pacer.Input"
+            android:layout_marginBottom="4dp"
+            android:imeOptions="actionNext"
+            android:inputType="number" />
+
+        <TextView
+            style="@style/Pacer.Hint"
+            android:text="@string/fuel_max_carbs_hint" />
+
+        <CheckBox
+            android:id="@+id/cb_fuel_enabled"
+            style="@style/Pacer.Check"
+            android:text="@string/fuel_enabled" />
+
+        <CheckBox
+            android:id="@+id/cb_fuel_sound"
+            style="@style/Pacer.Check"
+            android:text="@string/sound_enabled" />
+
+        <Button
+            android:id="@+id/btn_test_fuel"
+            style="@style/Pacer.MenuButton"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:text="@string/btn_test_alert" />
+
+        <TextView
+            style="@style/Pacer.Hint"
+            android:text="@string/test_alert_hint" />
+
+        <Button
+            android:id="@+id/btn_save_fuel"
+            style="@style/Pacer.SaveButton"
+            android:text="@string/btn_save_settings" />
+    </LinearLayout>
+</ScrollView>

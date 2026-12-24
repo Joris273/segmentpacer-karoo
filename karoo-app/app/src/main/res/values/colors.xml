@@ -26,6 +26,8 @@
     <color name="alert_text">#FFFFFF</color>
     <!-- W′-Warnung: dunkles Orange, klar verschieden von Trinken (rot) und Gels. -->
     <color name="alert_wprime_bg">#E65100</color>
+    <!-- Start, Anstieg, Finale: nur eine Information, nichts zu tun. -->
+    <color name="alert_info_bg">#0D47A1</color>
 
     <!-- Farbzonen der W′-Reserve (Spezifikation 4.2) -->
     <color name="wprime_green">#1B5E20</color>

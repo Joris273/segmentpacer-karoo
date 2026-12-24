@@ -1,6 +1,31 @@
 package io.hammerhead.rollingpower.model
 
+import io.hammerhead.rollingpower.live.FuelSupply
+import io.hammerhead.rollingpower.live.Rider
 import java.util.UUID
+
+/** Woher die Vorgabe kommt. */
+enum class PacingMode {
+    /** Nach der Strecke: Bergzeitfahren oder Rennen, laufend neu gerechnet. */
+    AUTO,
+
+    /** Immer gleichmäßig bis ins Ziel. */
+    TIME_TRIAL,
+
+    /** Immer als Obergrenze: was bis oben oder allein bis ins Ziel geht. */
+    RACE,
+
+    /** Feste Zielwatt aus dem Plan, wie bis Version 1.1. */
+    PLAN;
+
+    companion object {
+        /**
+         * Der Modus beim ersten Start. Wer von Version 1.1 einen Plan, aber weder CP noch FTP mitbringt,
+         * behält den Plan, denn live gäbe es dann keine Zahl.
+         */
+        fun initial(hasPower: Boolean, hasPlan: Boolean): PacingMode = if (hasPlan && !hasPower) PLAN else AUTO
+    }
+}
 
 enum class ReferenceMetric {
     ROLLING_POWER,
@@ -63,18 +88,109 @@ enum class WPrimeZone {
 data class AthleteSettings(
     val criticalPowerWatts: Int = 0,
     val wPrimeJoule: Int = 0,
+    /** W′-Modell für feste Pläne. Die Live-Rechnung hat ihr eigenes, siehe `EnergyState`. */
     val model: WPrimeModel = WPrimeModel.SKIBA_ODE,
     val alertsEnabled: Boolean = true,
-    val soundEnabled: Boolean = true
+    val soundEnabled: Boolean = true,
+    /** 0 = nicht eingetragen. */
+    val ftpWatts: Int = 0,
+    /** Körpergewicht, 0 = nicht eingetragen (dann gilt das Gewicht aus dem Karoo-Profil). */
+    val riderKg: Double = 0.0,
+    /** Rad mit Flaschen, Kleidung und allem, was mitfährt. */
+    val bikeKg: Double = DEFAULT_BIKE_KG
 ) {
     /** `true`, sobald beide Werte gesetzt sind — vorher lässt sich W′ nicht rechnen. */
     val isConfigured: Boolean get() = criticalPowerWatts > 0 && wPrimeJoule > 0
+
+    /**
+     * Die CP, mit der die Live-Rechnung arbeitet, 0 = keine. Ohne CP zählt die FTP: Im Mittel
+     * liegen beide gleichauf, im Einzelfall aber rund 30 W auseinander.
+     */
+    val usedCpWatts: Int get() = if (criticalPowerWatts > 0) criticalPowerWatts else ftpWatts
+
+    /**
+     * Werte für die Live-Rechnung, oder `null` ohne CP und FTP. Ohne W′ gilt ein vorsichtiger
+     * üblicher Wert.
+     *
+     * @param karooKg Gewicht aus dem Karoo-Profil.
+     * @param indoor drinnen senkt die Höhe der Strecke die CP nicht.
+     */
+    fun liveRider(karooKg: Double?, indoor: Boolean): Rider? {
+        val cp = usedCpWatts.takeIf { it > 0 } ?: return null
+        return Rider(
+            cp = cp.toDouble(),
+            wPrime = (wPrimeJoule.takeIf { it > 0 } ?: DEFAULT_W_PRIME_JOULE).toDouble(),
+            riderKg = riderKg.takeIf { it > 0 }
+                ?: karooKg?.takeIf { it in MIN_RIDER_KG..MAX_RIDER_KG }
+                ?: DEFAULT_RIDER_KG,
+            bikeKg = bikeKg,
+            altitude = if (indoor) 0.0 else 1.0
+        )
+    }
 
     companion object {
         const val MIN_CRITICAL_POWER = 50
         const val MAX_CRITICAL_POWER = 600
         const val MIN_W_PRIME_JOULE = 1_000
         const val MAX_W_PRIME_JOULE = 50_000
+        const val DEFAULT_W_PRIME_JOULE = 15_000
+        const val MIN_RIDER_KG = 30.0
+        const val MAX_RIDER_KG = 200.0
+        const val DEFAULT_RIDER_KG = 75.0
+        const val MIN_BIKE_KG = 4.0
+        const val MAX_BIKE_KG = 60.0
+        const val DEFAULT_BIKE_KG = 10.0
+    }
+}
+
+/**
+ * Vorrat und Verträglichkeit für die Live-Verpflegung.
+ *
+ * Wie [AthleteSettings] gehört das zur Person und nicht zum Plan.
+ */
+data class FuelSettings(
+    /** Meldungen unterwegs. */
+    val enabled: Boolean = true,
+    val soundEnabled: Boolean = true,
+    /** Alle Flaschen für die Fahrt, auch die, die unterwegs angereicht werden. */
+    val bottles: Int = 0,
+    val bottleMl: Int = 750,
+    val bottleCarbs: Int = 0,
+    /** Gels ohne Koffein. */
+    val gels: Int = 0,
+    val caffeineGels: Int = 0,
+    val gelCarbs: Int = 30,
+    /** Verträgliche Kohlenhydrate je Stunde. */
+    val maxCarbsPerHour: Int = 90
+) {
+    val hasSupply: Boolean get() = bottles > 0 || gels + caffeineGels > 0
+    val totalCarbs: Int get() = bottles * bottleCarbs + (gels + caffeineGels) * gelCarbs
+
+    /** `null`, wenn unterwegs nichts gemeldet werden soll oder nichts dabei ist. */
+    fun supply(): FuelSupply? = if (!enabled || !hasSupply) {
+        null
+    } else {
+        FuelSupply(
+            bottles = bottles,
+            bottleMl = bottleMl.toDouble(),
+            bottleCarbs = bottleCarbs.toDouble(),
+            gels = gels,
+            gelCarbs = gelCarbs.toDouble(),
+            caffeineGels = caffeineGels,
+            maxCarbsPerHour = maxCarbsPerHour.toDouble()
+        )
+    }
+
+    companion object {
+        const val MAX_BOTTLES = 20
+        const val MIN_BOTTLE_ML = 200
+        const val MAX_BOTTLE_ML = 3_000
+        const val MAX_BOTTLE_CARBS = 400
+        const val MAX_GELS = 40
+        const val MIN_GEL_CARBS = 5
+        const val MAX_GEL_CARBS = 120
+        const val MIN_CARBS_PER_HOUR = 20
+        const val MAX_CARBS_PER_HOUR = 150
     }
 }
 

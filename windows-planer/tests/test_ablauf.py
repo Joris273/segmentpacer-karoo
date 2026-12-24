@@ -5,9 +5,12 @@ import time
 import pytest
 
 from karoo_plan_tool.ablauf import (
+    STATT_AUTOMATIK,
+    abgleich,
     aktivieren_und_pruefen,
     fehlertext,
     finde_karoo_plan,
+    profil_uebertragen_und_pruefen,
     pruefe_ueberschreiben,
     sendedialog_text,
     uebertragen_und_pruefen,
@@ -16,6 +19,7 @@ from karoo_plan_tool.ablauf import (
 )
 from karoo_plan_tool.device import UNLINKED_ID, ActiveState, AdbError
 from karoo_plan_tool.plan import Hydration, Nutrition, NutritionPoint, Plan, Segment, Settings
+from karoo_plan_tool.profil import Profil
 from karoo_plan_tool.validation import Issue
 
 ZEIT = 1_700_000_000_000
@@ -50,8 +54,8 @@ class Attrappe:
         self.aufrufe.append("push")
         return f"{plan.id}.json"
 
-    def activate_plan(self, plan_id):
-        self.aufrufe.append("activate")
+    def activate_plan(self, plan_id, modus_behalten=False):
+        self.aufrufe.append("activate, Modus bleibt" if modus_behalten else "activate")
         if self.activate_fehler:
             raise self.activate_fehler
         return "ok"
@@ -259,3 +263,77 @@ def test_zeit_im_text_ist_lesbar():
 
 def test_unplan_id_ist_konstante():
     assert UNLINKED_ID == "active"
+
+
+# ------------------------------------------------------------ Fester Plan statt Automatik
+
+
+def test_dialog_sagt_wenn_der_plan_die_automatik_abloest():
+    assert STATT_AUTOMATIK in sendedialog_text(_plan(), [], statt_automatik=True)
+    assert STATT_AUTOMATIK not in sendedialog_text(_plan(), [])
+
+
+def test_modus_behalten_wird_bis_zum_broadcast_durchgereicht():
+    plan = _plan()
+    adb = Attrappe(_aktiv_wie(plan))
+    aktivieren_und_pruefen(adb, plan, modus_behalten=True)
+    assert adb.aufrufe == ["activate, Modus bleibt", "export"]
+
+
+# ------------------------------------------------------------ Profil
+
+
+ALT = Profil(cp=240, w_strich=18_000)
+NEU = Profil(cp=250, w_strich=18_000)
+
+
+@pytest.mark.parametrize(
+    ("hier", "bekannt", "karoo", "erwartet"),
+    [
+        (Profil(), None, ALT, ALT),  # erster Start: Werte vom Karoo
+        (ALT, ALT, NEU, NEU),  # auf dem Karoo geändert, hier nichts
+        (NEU, ALT, ALT, NEU),  # hier geändert
+        (NEU, ALT, Profil(cp=280), NEU),  # beide geändert: die Eingabe geht nie verloren
+        (NEU, None, ALT, NEU),  # ohne Karoo eingetippt, dann angesteckt
+        (ALT, ALT, Profil(), ALT),  # App neu installiert: die Werte vom PC bleiben
+        (Profil(ftp=250), Profil(ftp=250), Profil(rad=8.0), Profil(ftp=250)),
+        (Profil(), Profil(), Profil(rad=8.0), Profil(rad=8.0)),
+    ],
+)
+def test_abgleich(hier, bekannt, karoo, erwartet):
+    assert abgleich(hier, bekannt, karoo) == erwartet
+
+
+class ProfilAttrappe:
+    def __init__(self, stand: Profil, uebernimmt=lambda p: p):
+        self.stand = stand
+        self.uebernimmt = uebernimmt
+        self.gesendet: list[Profil] = []
+
+    def export_profile(self):
+        return self.stand
+
+    def push_profile(self, profil):
+        self.gesendet.append(profil)
+        self.stand = self.uebernimmt(profil)
+
+
+def test_profil_wird_uebertragen_und_zurueckgelesen():
+    adb = ProfilAttrappe(ALT)
+    assert profil_uebertragen_und_pruefen(adb, NEU, bekannt=ALT) == (True, NEU)
+    assert adb.gesendet == [NEU]
+
+
+def test_inzwischen_auf_dem_karoo_geaendert_schickt_nichts():
+    adb = ProfilAttrappe(Profil(cp=280))
+    assert profil_uebertragen_und_pruefen(adb, NEU, bekannt=ALT) == (False, Profil(cp=280))
+    assert adb.gesendet == []
+    # Steht dort schon genau das Gewünschte, gibt es nichts zu fragen.
+    assert profil_uebertragen_und_pruefen(ProfilAttrappe(NEU), NEU, bekannt=ALT)[0]
+
+
+def test_profil_kommt_anders_zurueck():
+    adb = ProfilAttrappe(ALT, uebernimmt=lambda p: Profil(cp=p.cp, w_strich=15_000))
+    with pytest.raises(AdbError) as fehler:
+        profil_uebertragen_und_pruefen(adb, NEU, bekannt=ALT)
+    assert "W′ 15 kJ" in str(fehler.value)

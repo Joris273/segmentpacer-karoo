@@ -6,8 +6,9 @@ aufgebaut ist und worauf man achten muss.
 ```
 karoo-app\        Android-Projekt (Kotlin, karoo-ext 1.1.9)
 windows-planer\   SegmentPacer Planer (Python 3.12, CustomTkinter)
-planformat\       gemeinsames Planformat: Schema, Beispielplan, Vertragsfälle
-docs\             Anleitung, diese Bauanleitung, Prüfbericht, SDK-Eigenheiten, Screenshots
+planformat\       gemeinsame Formate für Pläne und Profil: Schema, Beispiele, Vertragsfälle
+referenz\         unabhängige Nachrechnung der Live-Rechnung in Python, Quelle der Goldwerte
+docs\             Anleitung, Rechengrundlagen, diese Bauanleitung, Prüfbericht, SDK-Eigenheiten, Screenshots
 ```
 
 ---
@@ -30,7 +31,7 @@ docs\             Anleitung, diese Bauanleitung, Prüfbericht, SDK-Eigenheiten, 
 cd karoo-app
 copy local.properties.example local.properties   # einmalig pro Rechner, Pfade anpassen
 .\gradlew.bat testDebugUnitTest                   # Unit-Tests
-.\gradlew.bat assembleRelease                     # -> app\build\outputs\apk\release\SegmentPacer-1.1.apk
+.\gradlew.bat assembleRelease                     # -> app\build\outputs\apk\release\SegmentPacer-2.0.apk
 ```
 
 **Signatur:** Der Schlüssel liegt nicht im Repository. `local.properties` (per `.gitignore`
@@ -45,7 +46,7 @@ gehen die Pläne auf dem Gerät verloren.
 
 > Die offiziellen Releases sind mit diesem Zertifikat signiert (SHA-256):
 > `19a53eec01d1f5fb27f8ce9fbd0d4c6d7a4b60c794165ae4295edb2491cfa245`
-> Prüfen lässt es sich mit `apksigner verify --print-certs SegmentPacer-1.1.apk`.
+> Prüfen lässt es sich mit `apksigner verify --print-certs SegmentPacer-2.0.apk`.
 > Für den Maintainer: Der Schlüssel ist unersetzlich. Ohne ihn gibt es keine Updates für
 > installierte Apps, deshalb immer eine zweite Sicherung aufbewahren.
 
@@ -74,7 +75,7 @@ braucht einen höheren `versionCode`.
 
 ```powershell
 $adb = "$env:USERPROFILE\Android\sdk\platform-tools\adb.exe"   # adb liegt hier nicht im PATH
-& $adb install -r karoo-app\app\build\outputs\apk\release\SegmentPacer-1.1.apk
+& $adb install -r karoo-app\app\build\outputs\apk\release\SegmentPacer-2.0.apk
 & $adb shell dumpsys package de.segmentpacer.karoo | findstr versionName
 & $adb shell tail -n 20 /sdcard/Android/data/de.segmentpacer.karoo/files/logs/pacing.log
 & $adb logcat -d -b crash
@@ -85,13 +86,15 @@ $adb = "$env:USERPROFILE\Android\sdk\platform-tools\adb.exe"   # adb liegt hier 
   ist das Sekundenprotokoll des Testmodus, 2 × 8 MB, das reicht für mehr als einen Renntag.
 - **Aktiven Stand lesen:** Die SharedPreferences der Release-Version sind per adb nicht lesbar.
   `& $adb shell am broadcast -n de.segmentpacer.karoo/io.hammerhead.rollingpower.data.PlanActivationReceiver -a de.segmentpacer.karoo.EXPORT_ACTIVE`
-  schreibt `files/active.json`.
+  schreibt den aktiven Plan nach `files/active.json`, dasselbe mit `EXPORT_PROFILE` Profil, Verpflegung und
+  Modus nach `files/profil.json`. Alle Aktionen stehen in `planformat\README.md`.
 - **Nie ▶ auf dem Startbildschirm drücken**, nur um Felder zu sehen. Das startet eine Aufzeichnung.
 
 ### Testmodus und Nachrechnen
-Den Schalter unten in den Einstellungen einschalten. Dann entsteht jede Sekunde eine Zeile mit
+Den Schalter unten im Hauptmenü einschalten. Dann entsteht jede Sekunde eine Zeile mit
 `schlüssel=wert` (`pacing/TickTrace.kt`), dazu eine `HEAD`-Kopfzeile mit CP, W′, Modell und Plan
-bei jeder Änderung. Auswerten:
+bei jeder Änderung. Am Ende der Fahrt geht der Testmodus von selbst aus. Die Skripte rechnen Fahrten mit
+festem Plan nach, für die Live-Rechnung siehe unten:
 
 ```powershell
 & $adb pull /sdcard/Android/data/de.segmentpacer.karoo/files/logs/diagnostics.log .
@@ -102,6 +105,12 @@ python windows-planer\tools\check_rolling.py diagnostics.log   # Rolling-Schnitt
 Trick für einen schonenden W′-Test am Trainer: **CP vorübergehend senken** (z. B. 150 W), dann
 reichen lockere 200 W. Danach CP zurückstellen und den Testmodus ausschalten.
 
+### Live-Rechnung nachrechnen
+`referenz\rechenkern.py` ist eine zweite, unabhängig geschriebene Fassung der ganzen Live-Rechnung.
+`referenz\goldwerte.py` erzeugt daraus `karoo-app\app\src\test\resources\goldwerte_live.json`, und
+`LiveGoldwerteTest` prüft die App gegen diese Werte. Wer eine Formel oder Konstante ändert, ändert deshalb
+beide Seiten und erzeugt die Goldwerte neu. Woher die Zahlen kommen, steht in `docs\Rechengrundlagen.md`.
+
 ---
 
 ## 4. Planer bauen
@@ -110,7 +119,7 @@ reichen lockere 200 W. Danach CP zurückstellen und den Testmodus ausschalten.
 cd windows-planer
 pip install -r requirements.txt
 python -m pytest              # Tests
-.\build.ps1                   # Tests + dist\SegmentPacer-Planer-1.1.exe
+.\build.ps1                   # Tests + dist\SegmentPacer-Planer-2.0.exe
 ```
 
 `build.ps1` nicht mit `2>&1` aufrufen, sonst bricht PowerShell 5.1 an der stderr-Ausgabe von
@@ -122,6 +131,10 @@ PyInstaller ab. Die Datei bleibt ohne Umlaute, weil PS 5.1 sie als ANSI liest.
 `planformat\vertragsfaelle.json` getestet (`test_vertrag.py` und `PlanVertragTest.kt`): Ein neuer
 Grenzfall gehört zuerst dorthin. Gemeinsame Grenzwerte sind die Segment-Toleranz (`EPSILON_KM` = 5 m) und
 die höchste Zielleistung (2000 W), jeweils in `validation.py` und `SegmentValidator.kt`.
+
+**Profil:** Leistungswerte, Verpflegung und Modus stehen in einer eigenen Datei
+(`windows-planer\karoo_plan_tool\profil.py` und `karoo-app\…\data\ProfileFile.kt`). Die gemeinsamen
+Fälle dafür sind `planformat\profilfaelle.json`.
 
 ---
 
@@ -136,6 +149,14 @@ Tick-Thread, der im Sekundentakt läuft. Diese Regel beim Ändern unbedingt einh
 | `RollingPowerExtension.kt` | Streams, Tick-Schleife, Datenfelder, Zustellung der Meldungen |
 | `PacingApplication.kt` | Protokoll starten, Abstürze und das letzte Prozessende festhalten |
 | `pacing\PacingEngine.kt` | Rechenkern: ein Aufruf je Sekunde, verbindet alle folgenden Teile |
+| `live\LiveCoach.kt` | Live-Rechnung: Modus, Vorgabe, Reserve, Meldungen. Rechnet im Hintergrund, die Anzeige wartet nie |
+| `live\Course.kt` | Streckenprofil: Höhen einlesen und glätten, Anstiege finden, Bergzeitfahren erkennen |
+| `live\PaceSolver.kt`, `SpeedTable.kt` | Höchste Leistung suchen, mit der die Reserve reicht; Tempo aus Leistung und Steigung |
+| `live\EnergyModel.kt` | Reserve mit Sauerstoff-Nachlauf, zweiphasiger Erholung, Höhe und Ermüdung |
+| `live\ArrivalEstimator.kt` | Zeit bis ins Ziel aus Profil und eigenem Tempo |
+| `live\RecentPower.kt` | Ruhiger Schnitt für die Farbe, beginnt nach einem deutlichen Wechsel neu |
+| `live\FuelPlanner.kt`, `FuelCheck.kt` | Wann getrunken und gegessen wird; ob der Vorrat reicht |
+| `alerts\LiveTexts.kt` | Alle Texte der Live-Rechnung für Felder, Meldungen und Menüs |
 | `pacing\PowerSampleSource.kt` | Unterscheidet Rollen (0 W) von Sensorabriss (kein Wert) |
 | `pacing\RollingPowerBuffer.kt` | Zeitfenster-Mittel in O(1), Neusummierung gegen Drift |
 | `pacing\WindowClock.kt` | Fenster-Uhr: steht in der Pause, Neustart nach ≥ 2 min Pause |
@@ -150,11 +171,11 @@ Tick-Thread, der im Sekundentakt läuft. Diese Regel beim Ändern unbedingt einh
 | `pacing\RideSnapshot.kt`, `RideResume.kt`, `data\RideSnapshotJson.kt` | Fahrtstand alle 5 s sichern, nach Absturz oder Neustart prüfen und fortsetzen |
 | `pacing\TargetViewLayout.kt`, `TargetViewState.kt`, `ViewRenderCoordinator.kt` | Feldlayout nach Feldgröße, Zeichnen nur bei Änderung |
 | `pacing\TickTrace.kt` | Zeilenformat des Testmodus |
-| `data\SettingsManager.kt` | Einstellungen, Athletenwerte, Fahrtstand (eigene Datei `karoo_pacing_runtime`) |
-| `data\PlanLibrary.kt`, `PlanFile.kt`, `PlanActivationReceiver.kt` | Pläne und die Schnittstelle zum Planer |
+| `data\SettingsManager.kt` | Einstellungen, Profil, Verpflegung, Fahrtstand (eigene Datei `karoo_pacing_runtime`) |
+| `data\PlanLibrary.kt`, `PlanFile.kt`, `ProfileFile.kt`, `PlanActivationReceiver.kt` | Pläne, Profil und die Schnittstelle zum Planer |
 | `data\DiagnosticsLog.kt` | Protokolldateien |
 
-Die rechnenden Klassen unter `pacing\` sind frei von Android-Code und durch Unit-Tests abgedeckt
+Die rechnenden Klassen unter `pacing\` und `live\` sind frei von Android-Code und durch Unit-Tests abgedeckt
 (`karoo-app\app\src\test\…`).
 
 ---
@@ -179,3 +200,9 @@ Die rechnenden Klassen unter `pacing\` sind frei von Android-Code und durch Unit
   - Trink-Takt nach `ELAPSED_TIME`, Ausfall des Leistungsmessers nach 8 s sichtbar.
   - W′-Warnung in drei Stufen. Rechenwege mit Literatur und Gegenrechnung geprüft (`docs\Rechengrundlagen.md`).
   - Planer bestätigt erst nach Prüfsumme und Zurücklesen, gemeinsames Planformat mit Vertragstests.
+- **SegmentPacer 2.0 (Dezember 2026):**
+  - Live-Rechnung aus dem Höhenprofil der Route: Vorgabe im Zeitfahren, Obergrenze im Rennen.
+  - Reserve mit Sauerstoff-Nachlauf, zweiphasiger Erholung, Höhe und Ermüdung.
+  - Trinken und Gels nach laufendem Verbrauch und mitgeführtem Vorrat.
+  - Eigene Menüs für Profil und Verpflegung, dieselbe Seite im Planer. Feste Pläne sind ein Modus.
+  - Unabhängige Nachrechnung in Python als Quelle der Testwerte.

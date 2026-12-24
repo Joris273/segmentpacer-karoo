@@ -1,5 +1,8 @@
 package io.hammerhead.rollingpower.data
 
+import io.hammerhead.rollingpower.live.ArrivalEstimator
+import io.hammerhead.rollingpower.live.FuelPlanner
+import io.hammerhead.rollingpower.live.LiveCoach
 import io.hammerhead.rollingpower.pacing.NutritionScheduler
 import io.hammerhead.rollingpower.pacing.RideSnapshot
 import io.hammerhead.rollingpower.pacing.RouteProgressTracker
@@ -16,7 +19,7 @@ import org.json.JSONObject
 object RideSnapshotJson {
 
     /** Bei jeder Änderung erhöhen: Ein Stand aus einer anderen App-Version wird verworfen. */
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun toJson(s: RideSnapshot): String = JSONObject().apply {
         put("v", VERSION)
@@ -75,7 +78,86 @@ object RideSnapshotJson {
                 .putOpt("segment", s.wPrimeAlarm.segmentId)
                 .putOpt("nextLevel", s.wPrimeAlarm.nextLevelPercent)
         )
+        s.live?.let { put("live", liveToJson(it)) }
     }.toString()
+
+    private fun liveToJson(s: LiveCoach.State): JSONObject = JSONObject().apply {
+        put("fast", s.fast)
+        put("slow", s.slow)
+        put("oxygen", s.oxygen)
+        put("fatigue", s.fatigue)
+        s.fuel?.let { f ->
+            put(
+                "fuel",
+                JSONObject()
+                    .put("portions", f.portions)
+                    .put("gels", f.gels)
+                    .put("caffeine", f.caffeineGels)
+                    .put("drinkMl", f.drinkMl)
+                    .putOpt("gelGrams", f.gelGrams)
+                    .put("burned", f.burned)
+                    .put("seconds", f.seconds)
+                    .put("eaten", f.eaten)
+                    .put("drunkMl", f.drunkMl)
+                    .put("hour", JSONArray().apply { f.lastHour.forEach { (t, g) -> put(JSONArray().put(t).put(g)) } })
+            )
+        }
+        s.arrival?.let { a ->
+            put(
+                "arrival",
+                JSONObject()
+                    .put("real", JSONArray(a.real))
+                    .put("model", JSONArray(a.model))
+                    .put("power", JSONArray(a.byPower))
+                    .put("at", a.at)
+            )
+        }
+        putOpt("course", s.courseLength)
+        putOpt("startWatts", s.startWatts)
+        put("announced", JSONArray(s.announced))
+        put("started", s.started)
+        put("finale", s.finale)
+        put("finished", s.finished)
+        put("reserveLow", s.reserveLow)
+    }
+
+    private fun liveFromJson(o: JSONObject) = LiveCoach.State(
+        fast = o.getDouble("fast"),
+        slow = o.getDouble("slow"),
+        oxygen = o.getDouble("oxygen"),
+        fatigue = o.getDouble("fatigue"),
+        fuel = o.optJSONObject("fuel")?.let { f ->
+            FuelPlanner.State(
+                portions = f.getInt("portions"),
+                gels = f.getInt("gels"),
+                caffeineGels = f.getInt("caffeine"),
+                drinkMl = f.getDouble("drinkMl"),
+                gelGrams = f.doubleOrNull("gelGrams"),
+                burned = f.getDouble("burned"),
+                seconds = f.getDouble("seconds"),
+                eaten = f.getDouble("eaten"),
+                drunkMl = f.getDouble("drunkMl"),
+                lastHour = f.getJSONArray("hour").let { hour ->
+                    (0 until hour.length()).map { hour.getJSONArray(it) }.map { it.getDouble(0) to it.getDouble(1) }
+                }
+            )
+        },
+        arrival = o.optJSONObject("arrival")?.let { a ->
+            ArrivalEstimator.State(
+                real = a.getJSONArray("real").doubles(),
+                model = a.getJSONArray("model").doubles(),
+                byPower = a.getJSONArray("power").doubles(),
+                at = a.getDouble("at")
+            )
+        },
+        courseLength = o.doubleOrNull("course"),
+        startWatts = o.doubleOrNull("startWatts"),
+        announced = o.getJSONArray("announced").let { a -> (0 until a.length()).map { a.getInt(it) } },
+        started = o.getBoolean("started"),
+        finale = o.getBoolean("finale"),
+        finished = o.getBoolean("finished"),
+        reserveLow = o.getBoolean("reserveLow")
+    )
 
     /** `null`, wenn der Text kein vollständiger Stand dieser Version ist. */
     fun fromJson(text: String): RideSnapshot? = runCatching {
@@ -128,11 +210,13 @@ object RideSnapshotJson {
             wPrimeAlarm = WPrimeAlarm.State(
                 segmentId = alarm.stringOrNull("segment"),
                 nextLevelPercent = if (alarm.isNull("nextLevel")) null else alarm.getInt("nextLevel")
-            )
+            ),
+            live = o.optJSONObject("live")?.let { liveFromJson(it) }
         )
     }.getOrNull()
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+    private fun JSONArray.doubles(): List<Double> = (0 until length()).map { getDouble(it) }
 
     private fun JSONObject.doubleOrNull(key: String): Double? = if (isNull(key)) null else getDouble(key)
     private fun JSONObject.longOrNull(key: String): Long? = if (isNull(key)) null else getLong(key)

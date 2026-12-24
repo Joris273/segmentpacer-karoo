@@ -4,8 +4,10 @@ import android.content.Context
 import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.PlayBeepPattern
 import io.hammerhead.rollingpower.R
+import io.hammerhead.rollingpower.live.LiveEvent
 import io.hammerhead.rollingpower.model.GelType
 import io.hammerhead.rollingpower.pacing.PacingEngine
+import io.hammerhead.rollingpower.pacing.UnitFormatter
 import kotlin.math.roundToInt
 
 /**
@@ -74,6 +76,9 @@ object AlertFactory {
         PlayBeepPattern.Tone(null, 70),
         PlayBeepPattern.Tone(G4, 180)
     )
+
+    /** Start, Anstieg, Finale: ein einzelner Ton, denn hier ist nichts sofort zu tun. */
+    val BEEP_INFO = listOf(PlayBeepPattern.Tone(E5, 200))
 
     /**
      * Feste Anzeigedauer für W′-Warnungen (Audit M2), entkoppelt von den
@@ -148,6 +153,36 @@ object AlertFactory {
             } else {
                 R.color.alert_gel_normal_bg
             },
+            textColor = R.color.alert_text
+        )
+    }
+
+    /** Meldung der Live-Rechnung. */
+    fun live(
+        context: Context,
+        id: String,
+        event: LiveEvent,
+        units: UnitFormatter,
+        repeat: Boolean = false
+    ): InRideAlert {
+        val (title, detail) = LiveTexts(context, units).alert(event, repeat)
+        val (icon, background) = when (event) {
+            is LiveEvent.Fuel -> when {
+                event.event.caffeine -> R.drawable.ic_alert_gel_caffeine to R.color.alert_gel_caffeine_bg
+                event.event.gel -> R.drawable.ic_alert_gel_normal to R.color.alert_gel_normal_bg
+                else -> R.drawable.ic_alert_drink to R.color.alert_drink_bg
+            }
+            is LiveEvent.ReserveLow -> R.drawable.ic_alert_wprime to R.color.alert_wprime_bg
+            is LiveEvent.ClimbAhead -> R.drawable.ic_alert_climb to R.color.alert_info_bg
+            is LiveEvent.Started, is LiveEvent.Finale -> R.drawable.ic_alert_flag to R.color.alert_info_bg
+        }
+        return InRideAlert(
+            id = id,
+            icon = icon,
+            title = title,
+            detail = detail,
+            autoDismissMs = PacingEngine.LIVE_ALERT_SECONDS * 1000L,
+            backgroundColor = background,
             textColor = R.color.alert_text
         )
     }

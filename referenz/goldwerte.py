@@ -1,0 +1,122 @@
+"""Schreibt die Goldwerte, gegen die `LiveGoldwerteTest` die Kotlin-Fassung prüft.
+
+    python referenz/goldwerte.py
+
+Strecken und Leistungen sind ausgedacht, es stecken keine Fahrten echter Personen darin.
+"""
+import json
+from math import pi, sin
+from pathlib import Path
+
+from rechenkern import (Arrival, Course, Energy, Fuel, Rider, SpeedTable, Supply, TT_FLOOR, TT_GOAL, altitude_factor, burn, climb_limit, minimum_cp,
+                        solve, target_at, tt_cap)
+
+ZIEL = Path(__file__).resolve().parent.parent / "karoo-app" / "app" / "src" / "test" / "resources" / "goldwerte_live.json"
+
+
+def berg():
+    """Bergzeitfahren, 9,6 km, rund 600 Hm bis auf 1250 m."""
+    d = [30.0 * i for i in range(321)]
+    return d, [650 + .0625 * x + 14 * sin(x / 700) + 5 * sin(x / 260) for x in d]
+
+
+def rund():
+    """Rundstrecke, 72 km, zwei lange Anstiege und Wellen."""
+    d = [30.0 * i for i in range(2401)]
+
+    def hoehe(x):
+        def huegel(ab, bis, hm, ende):
+            if x <= ab or x >= ende:
+                return 0.0
+            return hm * (x - ab) / (bis - ab) if x <= bis else hm * (ende - x) / (ende - bis)
+        return 120 + huegel(18_000, 27_000, 520, 36_000) + huegel(52_000, 55_500, 230, 59_000) + 6 * sin(x / 1400) + 2 * sin(x / 330)
+    return d, [hoehe(x) for x in d]
+
+
+def leistung(t):
+    """Unruhige Rennleistung mit Antritten."""
+    p = 205 + 45 * sin(2 * pi * t / 1900) + 25 * sin(2 * pi * t / 140)
+    if t % 610 < 12:
+        p += 380
+    if t % 1500 > 1430:
+        p = 0.0
+    return max(p, 0.0)
+
+
+def runde(x, n=6):
+    return round(x, n)
+
+
+def main():
+    r = Rider()
+    tafel = SpeedTable(r)
+    aus = {"rider": {"cp": r.cp, "wPrime": r.w_prime, "riderKg": r.rider_kg, "bikeKg": r.mass - r.rider_kg}}
+    aus["altitude"] = [[h, runde(altitude_factor(h), 9)] for h in (0, 250, 700, 1250, 1800, 2250, 3000, 4250, 5000)]
+    aus["burn"] = [[w, runde(burn(w, r.cp, r.rider_kg), 9)] for w in (0, 80, 150, 210, 250, 330)]
+    aus["speed"] = [[q, g, runde(tafel.seconds_per_meter(q, g), 9)] for q in (0.0, .333, .62, 1.0, 1.59) for g in (-.21, -.043, 0.0, .0137, .08, .26)]
+
+    # Reserve über eine unruhige Fahrt, ohne und mit Höhe
+    e, folge = Energy(), []
+    for t in range(9000):
+        over = e.step(r, leistung(t), 1.0, altitude_factor(200 + t / 6))
+        if t % 500 == 499:
+            folge.append([t, runde(e.fast, 3), runde(e.slow, 3), runde(e.oxygen, 4), runde(e.fatigue, 7), runde(e.reserve(r), 7), runde(over, 3)])
+    aus["energy"] = folge
+    e = Energy()
+    aus["overdraft"] = [runde(e.step(r, 420.0, 5.0, 1.0), 3) for _ in range(30)]
+
+    aus["courses"] = {}
+    for name, (d, h) in (("berg", berg()), ("rund", rund())):
+        c = Course(d, h)
+        aus["courses"][name] = {"distance": [runde(x, 1) for x in d], "elevation": [runde(x, 1) for x in h]}
+        c = Course([runde(x, 1) for x in d], [runde(x, 1) for x in h])     # wie vom Karoo: auf 0,1 m gerundet
+        g = aus["courses"][name]
+        g.update(cells=c.n, cellLength=runde(c.ds, 9), hillClimb=c.is_hill_climb(), climbs=[[runde(a, 3), runde(b, 3), runde(x, 4)] for a, b, x in c.climbs()],
+                 edges=[runde(c.edge[i], 5) for i in range(0, c.n + 1, max(1, c.n // 12))], grades=[runde(c.grade[i], 8) for i in range(0, c.n, max(1, c.n // 12))])
+
+        plaene = []
+        for x, z, pace in ((0.0, Energy(), (1.0, 1.0)), (.37 * c.length, Energy(3000, 4500, 230, .4), (.95, 1.04)), (.9 * c.length, Energy(500, 1500, 260, 1.1), (1.0, 1.0)), (.6 * c.length, Energy(9000, 8000, 250, .2), (1.0, 1.0))):
+            p = solve(c, tafel, r, z, x, c.length, TT_GOAL, TT_FLOOR, pace)
+            plaene.append({"x": runde(x, 3), "state": [z.fast, z.slow, z.oxygen, z.fatigue], "pace": list(pace), "seconds": runde(p.seconds, 4), "watts": runde(p.watts, 5),
+                           "target": runde(target_at(c, tafel, r, p, x), 5), "target2": runde(target_at(c, tafel, r, p, x + 700), 5), "cap": runde(tt_cap(240.0, p.watts, p.seconds), 7),
+                           "levels": [runde(p.levels[j], 7) for j in range(20, 72, 5)]})
+        g["plans"] = plaene
+        g["limits"] = [[runde(v, 4) for v in climb_limit(c, tafel, r, Energy(1500, 3000, 200, .5), a, b, (1.0, .93))] for a, b, _ in c.climbs()]
+
+    # Ankunft und Verpflegung auf der Rundstrecke: Das Tempo folgt der Physik, etwas schneller als allein
+    c = Course(aus["courses"]["rund"]["distance"], aus["courses"]["rund"]["elevation"])
+    aus["fuel"] = []
+    for vorrat, bekannt in ((Supply(), True), (Supply(bottle_carbs=0.0, gels=4), True), (Supply(bottles=3, bottle_ml=500.0, bottle_carbs=70.0, gels=1, gel_carbs=30.0, caffeine_gels=0, max_carbs=60.0), True), (Supply(), False),
+                            (Supply(bottles=1, gels=0, gel_carbs=30.0, caffeine_gels=3), True)):
+        ank, f, e = Arrival(c, tafel, .95), Fuel(vorrat, r.cp, r.rider_kg), Energy()
+        an = c.climbs(); x, t, ereignisse, stand = 0.0, 0, [], []
+        while x < c.length - 5 and t < 20_000:
+            p = leistung(t); i = c.cell(x); hf = altitude_factor(c.mid[i])
+            e.step(r, p, 1.0, hf)
+            v = min(.93 / tafel.seconds_per_meter(e.oxygen / r.cp, c.grade[i]), 20.0); x += v; t += 1
+            ank.advance(x, 1.0, e.oxygen / r.cp)
+            rest = ank.seconds_left(x) if bekannt else None
+            vorn = next((a for a in an if a[0] > x), None)
+            q = c.grade[c.cell(x):c.cell(x + 200) + 1]
+            for was in f.tick(1.0, e.oxygen, rest, e.oxygen < .95 * e.cp(r, hf) and max(q) < .05 and min(q) > -.04 and v < 14, v > 14 or min(q) < -.05,
+                              (vorn[0] - x) / v if vorn else None, vorn[2] / .28 if vorn else 0.0):
+                ereignisse.append([t, was])
+            if t % 1200 == 0:
+                stand.append([t, runde(x, 2), runde(ank.seconds_left(x), 3), runde(ank.pace(0), 6), runde(ank.pace(1), 6), runde(f.ml, 4), runde(f.g, 4) if f.g is not None else None, runde(f.burned, 4)])
+        aus["fuel"].append({"supply": [vorrat.bottles, vorrat.bottle_ml, vorrat.bottle_carbs, vorrat.gels, vorrat.gel_carbs, vorrat.caffeine_gels, vorrat.max_carbs], "known": bekannt,
+                            "sips": vorrat.sips, "perBottle": vorrat.per_bottle, "events": ereignisse, "state": stand, "end": [t, runde(f.eaten, 3), runde(f.drunk, 3), f.portions, f.gels, f.caffeine]})
+
+    verlauf = [(leistung(t) * 1.12, 1.0) for t in range(0, 7200, 5)]
+    aus["minimumCp"] = runde(minimum_cp(r, verlauf, 5.0), 4)
+    ZIEL.parent.mkdir(parents=True, exist_ok=True)
+    ZIEL.write_text(json.dumps(aus, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"{ZIEL.name}: {ZIEL.stat().st_size / 1024:.0f} KB")
+    for name, g in aus["courses"].items():
+        print(name, g["cells"], "Zellen, Bergzeitfahren", g["hillClimb"], g["climbs"], [p["watts"] for p in g["plans"]], g["limits"])
+    for f in aus["fuel"]:
+        print(f["supply"], f["end"], f["events"])
+    print("Mindest-CP", aus["minimumCp"], "Overdraft", [x for x in aus["overdraft"] if x][:4])
+
+
+if __name__ == "__main__":
+    main()

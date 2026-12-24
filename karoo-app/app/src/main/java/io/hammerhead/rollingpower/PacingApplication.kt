@@ -6,6 +6,7 @@ import android.app.ApplicationExitInfo
 import android.os.Build
 import android.util.Log
 import io.hammerhead.rollingpower.data.DiagnosticsLog
+import io.hammerhead.rollingpower.data.SettingsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,7 @@ class PacingApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SettingsManager.getInstance(this).rememberInitialMode()
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
             return

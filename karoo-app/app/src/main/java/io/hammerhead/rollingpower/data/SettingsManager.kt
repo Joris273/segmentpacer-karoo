@@ -5,10 +5,12 @@ import android.content.SharedPreferences
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.AthleteSettings
 import io.hammerhead.rollingpower.model.DistanceBasis
+import io.hammerhead.rollingpower.model.FuelSettings
 import io.hammerhead.rollingpower.model.GelType
 import io.hammerhead.rollingpower.model.HydrationSettings
 import io.hammerhead.rollingpower.model.NutritionPoint
 import io.hammerhead.rollingpower.model.NutritionSettings
+import io.hammerhead.rollingpower.model.PacingMode
 import io.hammerhead.rollingpower.model.PacingSegment
 import io.hammerhead.rollingpower.model.ReferenceMetric
 import io.hammerhead.rollingpower.model.WPrimeModel
@@ -17,6 +19,7 @@ import io.hammerhead.rollingpower.pacing.RollingPowerBuffer
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
+import kotlin.math.roundToInt
 
 class SettingsManager(context: Context) {
 
@@ -115,7 +118,10 @@ class SettingsManager(context: Context) {
             wPrimeJoule = prefs.getInt(KEY_W_PRIME_JOULE, 0),
             model = model,
             alertsEnabled = prefs.getBoolean(KEY_WPRIME_ALERTS, defaults.alertsEnabled),
-            soundEnabled = prefs.getBoolean(KEY_WPRIME_SOUND, defaults.soundEnabled)
+            soundEnabled = prefs.getBoolean(KEY_WPRIME_SOUND, defaults.soundEnabled),
+            ftpWatts = prefs.getInt(KEY_FTP, 0),
+            riderKg = prefs.getInt(KEY_RIDER_WEIGHT, 0) / 10.0,
+            bikeKg = prefs.getInt(KEY_BIKE_WEIGHT, (defaults.bikeKg * 10).roundToInt()) / 10.0
         )
     }
 
@@ -126,8 +132,70 @@ class SettingsManager(context: Context) {
             .putString(KEY_WPRIME_MODEL, athlete.model.name)
             .putBoolean(KEY_WPRIME_ALERTS, athlete.alertsEnabled)
             .putBoolean(KEY_WPRIME_SOUND, athlete.soundEnabled)
+            .putInt(KEY_FTP, athlete.ftpWatts)
+            // Auf 0,1 kg genau, als Ganzzahl: Kommazahlen verlören in den Preferences Stellen.
+            .putInt(KEY_RIDER_WEIGHT, (athlete.riderKg * 10).roundToInt())
+            .putInt(KEY_BIKE_WEIGHT, (athlete.bikeKg * 10).roundToInt())
             .apply()
     }
+
+    /** Woher die Vorgabe kommt. Eine Geräteeinstellung, kein Teil eines Plans. */
+    var pacingMode: PacingMode
+        get() = prefs.getString(KEY_PACING_MODE, null)
+            ?.let { name -> PacingMode.entries.firstOrNull { it.name == name } }
+            ?: PacingMode.AUTO
+        set(value) = prefs.edit().putString(KEY_PACING_MODE, value.name).apply()
+
+    /** Hält beim ersten Start fest, woher die Vorgabe kommt. Danach ändert das nur noch der Nutzer. */
+    fun rememberInitialMode() {
+        if (prefs.contains(KEY_PACING_MODE)) return
+        val athlete = loadAthlete()
+        pacingMode = PacingMode.initial(
+            hasPower = athlete.criticalPowerWatts > 0 || athlete.ftpWatts > 0,
+            hasPlan = loadSettings().segments.isNotEmpty()
+        )
+    }
+
+    fun loadFuel(): FuelSettings {
+        val d = FuelSettings()
+        return FuelSettings(
+            enabled = prefs.getBoolean(KEY_FUEL_ENABLED, d.enabled),
+            soundEnabled = prefs.getBoolean(KEY_FUEL_SOUND, d.soundEnabled),
+            bottles = prefs.getInt(KEY_FUEL_BOTTLES, d.bottles),
+            bottleMl = prefs.getInt(KEY_FUEL_BOTTLE_ML, d.bottleMl),
+            bottleCarbs = prefs.getInt(KEY_FUEL_BOTTLE_CARBS, d.bottleCarbs),
+            gels = prefs.getInt(KEY_FUEL_GELS, d.gels),
+            caffeineGels = prefs.getInt(KEY_FUEL_CAFFEINE_GELS, d.caffeineGels),
+            gelCarbs = prefs.getInt(KEY_FUEL_GEL_CARBS, d.gelCarbs),
+            maxCarbsPerHour = prefs.getInt(KEY_FUEL_MAX_CARBS, d.maxCarbsPerHour)
+        )
+    }
+
+    fun saveFuel(fuel: FuelSettings) {
+        prefs.edit()
+            .putBoolean(KEY_FUEL_ENABLED, fuel.enabled)
+            .putBoolean(KEY_FUEL_SOUND, fuel.soundEnabled)
+            .putInt(KEY_FUEL_BOTTLES, fuel.bottles)
+            .putInt(KEY_FUEL_BOTTLE_ML, fuel.bottleMl)
+            .putInt(KEY_FUEL_BOTTLE_CARBS, fuel.bottleCarbs)
+            .putInt(KEY_FUEL_GELS, fuel.gels)
+            .putInt(KEY_FUEL_CAFFEINE_GELS, fuel.caffeineGels)
+            .putInt(KEY_FUEL_GEL_CARBS, fuel.gelCarbs)
+            .putInt(KEY_FUEL_MAX_CARBS, fuel.maxCarbsPerHour)
+            .apply()
+    }
+
+    /**
+     * Mindest-CP aus einer Fahrt, bei der mehr geleistet wurde, als das Profil erlaubt; 0 = kein
+     * Hinweis. Gilt nur, solange die App mit derselben CP rechnet wie damals.
+     */
+    var minimumCpHint: Int
+        get() = runtimePrefs.getInt(KEY_CP_HINT, 0)
+            .takeIf { it > 0 && runtimePrefs.getInt(KEY_CP_HINT_FOR, 0) == loadAthlete().usedCpWatts } ?: 0
+        set(value) = runtimePrefs.edit()
+            .putInt(KEY_CP_HINT, value)
+            .putInt(KEY_CP_HINT_FOR, loadAthlete().usedCpWatts)
+            .apply()
 
     // ------------------------------------------------------------------
     // Laufende Fahrt
@@ -409,6 +477,21 @@ class SettingsManager(context: Context) {
         private const val KEY_WPRIME_ALERTS = "w_prime_alerts"
         private const val KEY_WPRIME_SOUND = "w_prime_sound"
         private const val KEY_GEL_REPEAT = "gel_repeat_enabled"
+        private const val KEY_PACING_MODE = "pacing_mode"
+        private const val KEY_FTP = "ftp_watts"
+        private const val KEY_RIDER_WEIGHT = "rider_weight_hg"
+        private const val KEY_BIKE_WEIGHT = "bike_weight_hg"
+        private const val KEY_FUEL_ENABLED = "fuel_enabled"
+        private const val KEY_FUEL_SOUND = "fuel_sound"
+        private const val KEY_FUEL_BOTTLES = "fuel_bottles"
+        private const val KEY_FUEL_BOTTLE_ML = "fuel_bottle_ml"
+        private const val KEY_FUEL_BOTTLE_CARBS = "fuel_bottle_carbs"
+        private const val KEY_FUEL_GELS = "fuel_gels"
+        private const val KEY_FUEL_CAFFEINE_GELS = "fuel_caffeine_gels"
+        private const val KEY_FUEL_GEL_CARBS = "fuel_gel_carbs"
+        private const val KEY_FUEL_MAX_CARBS = "fuel_max_carbs_per_hour"
+        private const val KEY_CP_HINT = "minimum_cp_hint"
+        private const val KEY_CP_HINT_FOR = "minimum_cp_hint_for"
         private const val KEY_RIDE_SNAPSHOT = "ride_snapshot"
         private const val KEY_RIDE_ENDED = "ride_ended"
 

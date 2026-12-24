@@ -1,0 +1,23 @@
+{
+  "format": "segmentpacer-profil",
+  "version": 1,
+  "mode": "AUTO",
+  "rider": {
+    "criticalPowerWatts": 250,
+    "wPrimeJoule": 17500,
+    "ftpWatts": 245,
+    "riderKg": 72.5,
+    "bikeKg": 9.5
+  },
+  "fuel": {
+    "enabled": true,
+    "soundEnabled": false,
+    "bottles": 2,
+    "bottleMl": 750,
+    "bottleCarbs": 60,
+    "gels": 2,
+    "caffeineGels": 1,
+    "gelCarbs": 30,
+    "maxCarbsPerHour": 90
+  }
+}

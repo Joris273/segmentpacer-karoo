@@ -10,9 +10,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-#: Ab dieser Version ist die Planübertragung samt Aktivierung vollständig; ältere Versionen
-#: funktionieren nur eingeschränkt (Übertragen bleibt möglich, Hinweis erscheint).
-EMPFOHLENE_APP_VERSION = "1.1"
+#: Ab dieser Version kennt die App Profil und Verpflegung. Pläne nehmen auch ältere an.
+EMPFOHLENE_APP_VERSION = "2.0"
 
 _VERSION_TEIL = re.compile(r"^\d+(\.\d+)*")
 
@@ -66,17 +65,19 @@ def version_tupel(text: str | None) -> tuple[int, ...] | None:
     return tuple(int(teil) for teil in match.group(0).split("."))
 
 
+def ist_aktuell(app: AppStand) -> bool:
+    """Eine unbekannte Version gilt als aktuell: Dann zeigt die Antwort der App, was sie kann."""
+    gefunden = version_tupel(app.version)
+    return gefunden is None or gefunden >= version_tupel(EMPFOHLENE_APP_VERSION)
+
+
 def app_hinweis(app: AppStand | None) -> str | None:
     """Hinweis, wenn die Karoo-App älter als die empfohlene Version ist."""
-    if app is None:
-        return None
-    gefunden = version_tupel(app.version)
-    empfohlen = version_tupel(EMPFOHLENE_APP_VERSION)
-    if gefunden is None or gefunden >= empfohlen:
+    if app is None or ist_aktuell(app):
         return None
     return (
-        f"Die Karoo-App ist Version {app.version}. Bitte auf dem Karoo auf "
-        f"{EMPFOHLENE_APP_VERSION} aktualisieren. Übertragen bleibt möglich."
+        f"Die Karoo-App ist Version {app.version}. Profil und Verpflegung gibt es ab "
+        f"{EMPFOHLENE_APP_VERSION}, Pläne lassen sich weiter übertragen."
     )
 
 

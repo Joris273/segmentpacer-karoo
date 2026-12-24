@@ -24,24 +24,9 @@
         </activity>
 
         <!--
-          Die beiden Erinnerungs-Screens sind nur aus der App heraus erreichbar:
-          exported=false und kein LAUNCHER-Filter, damit im App-Drawer weiterhin nur
-          ein Eintrag erscheint.
+          Alle weiteren Seiten sind nur aus der App heraus erreichbar: exported=false und kein
+          LAUNCHER-Filter, damit im App-Drawer nur ein Eintrag erscheint.
         -->
-        <activity
-            android:name=".HydrationSettingsActivity"
-            android:exported="false"
-            android:label="@string/hydration_title"
-            android:parentActivityName=".SettingsActivity"
-            android:theme="@style/Theme.KarooExtension" />
-
-        <activity
-            android:name=".NutritionSettingsActivity"
-            android:exported="false"
-            android:label="@string/nutrition_title"
-            android:parentActivityName=".SettingsActivity"
-            android:theme="@style/Theme.KarooExtension" />
-
         <activity
             android:name=".AthleteSettingsActivity"
             android:exported="false"
@@ -50,15 +35,44 @@
             android:theme="@style/Theme.KarooExtension" />
 
         <activity
-            android:name=".PlanLibraryActivity"
+            android:name=".FuelSettingsActivity"
             android:exported="false"
-            android:label="@string/plans_title"
+            android:label="@string/fuel_title"
             android:parentActivityName=".SettingsActivity"
             android:theme="@style/Theme.KarooExtension" />
 
+        <activity
+            android:name=".PlanSettingsActivity"
+            android:exported="false"
+            android:label="@string/plan_title"
+            android:launchMode="singleTop"
+            android:parentActivityName=".SettingsActivity"
+            android:theme="@style/Theme.KarooExtension" />
+
+        <activity
+            android:name=".HydrationSettingsActivity"
+            android:exported="false"
+            android:label="@string/hydration_title"
+            android:parentActivityName=".PlanSettingsActivity"
+            android:theme="@style/Theme.KarooExtension" />
+
+        <activity
+            android:name=".NutritionSettingsActivity"
+            android:exported="false"
+            android:label="@string/nutrition_title"
+            android:parentActivityName=".PlanSettingsActivity"
+            android:theme="@style/Theme.KarooExtension" />
+
+        <activity
+            android:name=".PlanLibraryActivity"
+            android:exported="false"
+            android:label="@string/plans_title"
+            android:parentActivityName=".PlanSettingsActivity"
+            android:theme="@style/Theme.KarooExtension" />
+
         <!--
-          Ermöglicht dem PC-Tool, einen übertragenen Plan sofort zu aktivieren und den
-          aktiven Stand auszulesen.
+          Ermöglicht dem PC-Tool, einen übertragenen Plan sofort zu aktivieren, den aktiven
+          Stand auszulesen sowie Profil und Verpflegung auszutauschen.
           exported=true ist nötig, damit adb den Receiver erreicht; siehe die Erläuterung
           zur Abwägung in PlanActivationReceiver.
         -->
@@ -68,6 +82,8 @@
             <intent-filter>
                 <action android:name="de.segmentpacer.karoo.ACTIVATE_PLAN" />
                 <action android:name="de.segmentpacer.karoo.EXPORT_ACTIVE" />
+                <action android:name="de.segmentpacer.karoo.SET_PROFILE" />
+                <action android:name="de.segmentpacer.karoo.EXPORT_PROFILE" />
             </intent-filter>
         </receiver>
 

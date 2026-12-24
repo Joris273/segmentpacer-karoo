@@ -1,12 +1,22 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.Course
+import io.hammerhead.rollingpower.live.FuelSupply
+import io.hammerhead.rollingpower.live.LiveCoach
+import io.hammerhead.rollingpower.live.LiveEvent
+import io.hammerhead.rollingpower.live.LiveInput
+import io.hammerhead.rollingpower.live.LiveOutput
+import io.hammerhead.rollingpower.live.LiveStyle
+import io.hammerhead.rollingpower.live.Rider
 import io.hammerhead.rollingpower.model.AppSettings
 import io.hammerhead.rollingpower.model.AthleteSettings
 import io.hammerhead.rollingpower.model.DistanceBasis
 import io.hammerhead.rollingpower.model.GelType
+import io.hammerhead.rollingpower.model.PacingMode
 import io.hammerhead.rollingpower.model.PacingSegment
 import io.hammerhead.rollingpower.model.ReferenceMetric
 import io.hammerhead.rollingpower.model.TargetStatusColor
+import kotlin.math.roundToInt
 
 /**
  * Reine, Android-freie Pacing-Engine, die sämtliche Rechen- und Zustandsautomaten eines
@@ -16,9 +26,14 @@ import io.hammerhead.rollingpower.model.TargetStatusColor
  * vollständige Langzeit- und Mehr-Fahrten-Szenarien deterministisch als JVM-Unit-Tests
  * geprüft werden können.
  *
+ * Zwei Wege führen zur Vorgabe: der feste Plan mit seinen Segmenten und die Live-Rechnung
+ * ([LiveCoach]). Welcher gilt, sagt [TickInput.mode]; der jeweils andere ruht.
+ *
  * Nicht thread-sicher — gehört wie zuvor ausschließlich dem Tick-Thread.
+ *
+ * @param worker führt die Suche nach der Live-Vorgabe aus, im Service auf einem eigenen Thread.
  */
-class PacingEngine {
+class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
 
     /** Ereignis einer fälligen In-Ride-Meldung (UI-neutral; Mapping auf `InRideAlert` im Service). */
     sealed class AlertEvent {
@@ -27,6 +42,9 @@ class PacingEngine {
 
         /** @param repeat zweite und letzte Erinnerung an dasselbe Gel. */
         data class Nutrition(val trigger: NutritionTrigger, val repeat: Boolean = false) : AlertEvent()
+
+        /** Meldung der Live-Rechnung. @param repeat zweite Erinnerung an dasselbe Gel. */
+        data class Live(val event: LiveEvent, val repeat: Boolean = false) : AlertEvent()
     }
 
     /**
@@ -54,7 +72,13 @@ class PacingEngine {
         /** Aktuelle Geschwindigkeit, `null` wenn der Karoo gerade keine kennt (ohne GPS und Sensor). */
         val speedMetersPerSecond: Double? = null,
         /** An jedes Gel nach kurzer Zeit ein zweites Mal erinnern. */
-        val gelRepeatEnabled: Boolean = true
+        val gelRepeatEnabled: Boolean = true,
+        val mode: PacingMode = PacingMode.PLAN,
+        /** Werte des Fahrers für die Live-Rechnung, `null` ohne CP und FTP. */
+        val rider: Rider? = null,
+        val supply: FuelSupply? = null,
+        /** Höhenprofil der geladenen Route. */
+        val course: Course? = null
     )
 
     /** Vollständiges Ergebnis eines Ticks für Broadcasts, Views, Logs und Trace. */
@@ -99,10 +123,12 @@ class PacingEngine {
         val bridgingDistance: Boolean,
         /** Ergebnis der Prüfung, ob nach einem Neustart dieselbe Fahrt weiterläuft. */
         val resume: RideResume.Decision,
-        val dueAlert: AlertEvent?
+        val dueAlert: AlertEvent?,
+        /** Ergebnis der Live-Rechnung, `null` mit festem Plan. */
+        val live: LiveOutput? = null
     )
 
-    private class PendingRepeat(val trigger: NutritionTrigger, val dueAtMillis: Long)
+    private class PendingRepeat(val alert: AlertEvent, val dueAtMillis: Long)
 
     val powerBuffer = RollingPowerBuffer()
     val livePower = PowerSampleSource()
@@ -119,6 +145,7 @@ class PacingEngine {
     val wPrime = WPrimeBalance()
     val wPrimeAlarm = WPrimeAlarm()
     val alertQueue = AlertQueue<AlertEvent>()
+    val live = LiveCoach(worker)
     private val resume = RideResume()
 
     var lastProgressKm: Double = 0.0
@@ -126,6 +153,11 @@ class PacingEngine {
     private var lastBufferSampleAt: Long = 0L
     private var lastWPrimeTickMillis: Long = 0L
     private var wPrimeNegativeLogged: Boolean = false
+
+    private var lastLiveTickMillis: Long = 0L
+
+    /** Abschnitt der Live-Rechnung; an jedem Anstieg beginnt der Abschnittsschnitt neu. */
+    private var liveSection: String? = null
 
     private var gelRepeat: PendingRepeat? = null
     private var openGel: GelType? = null
@@ -203,6 +235,9 @@ class PacingEngine {
         alertQueue.reset()
         wPrime.reset()
         wPrimeAlarm.reset()
+        live.reset()
+        lastLiveTickMillis = 0L
+        liveSection = null
         lastWPrimeTickMillis = 0L
         wPrimeNegativeLogged = false
         gelRepeat = null
@@ -230,7 +265,8 @@ class PacingEngine {
             hydrationIndex = hydrationTimer.currentIndex,
             hydrationIntervalMinutes = input.settings.hydration.intervalMinutes,
             segmentPin = segmentResolver.state(),
-            wPrimeAlarm = wPrimeAlarm.state()
+            wPrimeAlarm = wPrimeAlarm.state(),
+            live = live.state()
         )
     }
 
@@ -240,6 +276,7 @@ class PacingEngine {
         val rideActive = input.rideActive
         val ridePaused = input.ridePaused
         val rideRecording = rideActive && !ridePaused
+        val automatic = input.mode != PacingMode.PLAN
 
         // 0) Fahrzeit und — nach einem Neustart — die Frage, ob dieselbe Fahrt weiterläuft
         var rideTimeSeconds = rideTime.tick(now, rideRecording)
@@ -260,7 +297,8 @@ class PacingEngine {
         val progress = routeProgress.update(
             nav = input.nav,
             rideDistanceMeters = input.rideDistanceMeters,
-            preferRoute = settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE,
+            // Die Live-Rechnung hängt am Streckenprofil und braucht deshalb immer den Routen-km.
+            preferRoute = automatic || settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE,
             bridgedMeters = bridgedMeters
         )
         lastProgressKm = progress.km
@@ -270,12 +308,11 @@ class PacingEngine {
         }
 
         // 2) Segment
-        val activeSegment = if (progress.reversed) {
+        val activeSegment = if (automatic || progress.reversed) {
             null
         } else {
             segmentResolver.resolve(progress.km, settings.segments)
         }
-        val targetWatts = activeSegment?.targetWatts
 
         // 3) Fensteruhr & Leistungsmittelung (im Idle inaktiv -> Audit C2)
         val windowNow = if (rideActive) {
@@ -304,69 +341,34 @@ class PacingEngine {
                 } else {
                     powerBuffer.trim(windowNow, window)
                 }
-                segmentRolling.add(sample, windowNow, window, activeSegment?.id)
+                segmentRolling.add(sample, windowNow, window, activeSegment?.id ?: liveSection)
                 powerBuffer.average
             }
         }
         val powerMissing = rideRecording && livePower.isMissing(now)
         val smoothed3sMissing = rideRecording && smoothed3sPower.isMissing(now)
 
-        // 4) W′-Bilanz
-        val athlete = input.athlete
-        val wPrimeInputWatts: Double?
-        val wPrimeDeltaSeconds: Double?
-        val wPrimePercent: Double?
-        var wPrimeNegativeJustCrossed = false
+        // 4a) Live-Rechnung. Mit festem Plan läuft nur die Reserve mit, damit sie nach einem Wechsel
+        // des Modus unterwegs stimmt.
+        val liveOutput = if (undecided) null else tickLive(input, progress, automatic).takeIf { automatic }
+        val targetWatts = if (automatic) liveOutput?.targetWatts else activeSegment?.targetWatts
 
-        if (!athlete.isConfigured) {
-            wPrime.reset()
-            lastWPrimeTickMillis = 0L
-            wPrimeInputWatts = null
-            wPrimeDeltaSeconds = null
-            wPrimePercent = null
-        } else {
-            val measured = smoothed3sPower.latestValue(now) ?: livePower.sampleFor(now)
-            if (!rideActive || undecided) {
-                wPrimeInputWatts = measured
-                lastWPrimeTickMillis = 0L
-                wPrimeDeltaSeconds = null
-                // Solange offen ist, welcher Stand gilt, lieber keine Zahl als kurz 100 %.
-                wPrimePercent = if (undecided) null else wPrime.percent ?: 100.0
-            } else {
-                val watts = measured ?: if (ridePaused) 0.0 else null
-                wPrimeInputWatts = watts
-                val dt = if (lastWPrimeTickMillis == 0L) {
-                    0.0
-                } else {
-                    (now - lastWPrimeTickMillis) / 1000.0
-                }
-                lastWPrimeTickMillis = now
-                wPrimeDeltaSeconds = dt
-                wPrime.update(
-                    powerWatts = watts,
-                    deltaSeconds = dt,
-                    criticalPowerWatts = athlete.criticalPowerWatts.toDouble(),
-                    capacityJoule = athlete.wPrimeJoule.toDouble(),
-                    model = athlete.model,
-                    accumulateSubCp = !ridePaused
-                )
-                val pct = wPrime.percent
-                if (pct != null && pct.isFinite() && pct < 0.0 && !wPrimeNegativeLogged) {
-                    wPrimeNegativeLogged = true
-                    wPrimeNegativeJustCrossed = true
-                }
-                wPrimePercent = pct
-            }
-        }
+        // 4b) W′-Bilanz für feste Pläne. Zielfeld und W′-Feld müssen dieselbe Reserve meinen.
+        val planReserve = tickPlanReserve(input, undecided)
+        val wPrimePercent = if (automatic) liveOutput?.reservePercent else planReserve.percent
 
         // 5) Referenzleistung & Farbe
-        val referenceMissing = when (settings.referenceMetric) {
-            ReferenceMetric.SMOOTHED_3S -> smoothed3sMissing
-            ReferenceMetric.ROLLING_POWER, ReferenceMetric.SEGMENT_ROLLING -> powerMissing
+        val referenceMissing = when {
+            automatic -> powerMissing && smoothed3sMissing
+            settings.referenceMetric == ReferenceMetric.SMOOTHED_3S -> smoothed3sMissing
+            else -> powerMissing
         }
         val referencePower = if (referenceMissing) {
             // Der Schnitt besteht dann nur noch aus alten Werten.
             null
+        } else if (automatic) {
+            // Die Vorgabe berücksichtigt schon, was war. Es zählt, was gerade getreten wird.
+            liveOutput?.comparedWatts
         } else {
             when (settings.referenceMetric) {
                 ReferenceMetric.ROLLING_POWER -> rollingAverage?.takeIf {
@@ -379,11 +381,22 @@ class PacingEngine {
                 }
             }
         }
+        // Der Spielraum des festen Plans gilt nur für ihn.
+        val liveTolerance = ((targetWatts ?: 0) * (liveOutput?.tolerance ?: 0.0)).roundToInt()
         val candidate = colorMachine.evaluate(
             actualPower = referencePower,
             targetWatts = targetWatts,
-            upperToleranceWatts = settings.upperToleranceWatts,
-            lowerToleranceWatts = settings.lowerToleranceWatts,
+            upperToleranceWatts = when {
+                !automatic -> settings.upperToleranceWatts
+                liveOutput?.allOut == true -> NO_LIMIT
+                else -> liveTolerance
+            },
+            lowerToleranceWatts = when {
+                !automatic -> settings.lowerToleranceWatts
+                // Im Rennen ist die Zahl eine Obergrenze: Weniger ist nie falsch.
+                liveOutput?.style == LiveStyle.RACE -> NO_LIMIT
+                else -> liveTolerance
+            },
             rideActive = rideActive,
             ridePaused = ridePaused
         )
@@ -393,21 +406,26 @@ class PacingEngine {
             colorMachine.update(
                 candidate,
                 now,
-                ColorStateMachine.effectiveDebounceSeconds(activeSegment, settings.debounceSeconds)
+                if (automatic) {
+                    LIVE_DEBOUNCE_SECONDS
+                } else {
+                    ColorStateMachine.effectiveDebounceSeconds(activeSegment, settings.debounceSeconds)
+                }
             )
         }
 
         // 6) Erinnerungen & Alarme — solange offen ist, welche Fahrt läuft, ruht alles
         if (rideRecording && !undecided) {
-            updateReminders(input, progress, activeSegment, wPrimePercent, rideTimeSeconds)
+            if (automatic) {
+                liveOutput?.events?.forEach { enqueueLive(it, input) }
+            } else {
+                updateReminders(input, progress, activeSegment, wPrimePercent, rideTimeSeconds)
+            }
+            repeatGel(input)
         }
         val dueAlert = if (rideRecording) alertQueue.pollDue(now) else null
-        if (dueAlert is AlertEvent.Nutrition && !dueAlert.repeat) {
-            gelRepeat = if (input.gelRepeatEnabled) {
-                PendingRepeat(dueAlert.trigger, now + GEL_REPEAT_AFTER_MS)
-            } else {
-                null
-            }
+        repeatOf(dueAlert)?.let { repeat ->
+            gelRepeat = if (input.gelRepeatEnabled) PendingRepeat(repeat, now + GEL_REPEAT_AFTER_MS) else null
         }
 
         return TickOutput(
@@ -424,11 +442,15 @@ class PacingEngine {
             candidateColor = candidate,
             color = color,
             wPrimePercent = wPrimePercent,
-            wPrimeJoule = wPrime.joule,
+            wPrimeJoule = if (automatic) {
+                wPrimePercent?.let { percent -> input.rider?.let { it.wPrime * percent / 100 } }
+            } else {
+                wPrime.joule
+            },
             wPrimeDepleting = wPrime.depleting,
-            wPrimeInputWatts = wPrimeInputWatts,
-            wPrimeDeltaSeconds = wPrimeDeltaSeconds,
-            wPrimeNegativeJustCrossed = wPrimeNegativeJustCrossed,
+            wPrimeInputWatts = if (automatic) measuredPower(now) else planReserve.inputWatts,
+            wPrimeDeltaSeconds = planReserve.deltaSeconds.takeIf { !automatic },
+            wPrimeNegativeJustCrossed = planReserve.justNegative && !automatic,
             rideTimeSeconds = rideTimeSeconds,
             rideTimeSource = rideTime.currentSource,
             bufferSample = bufferSample,
@@ -444,8 +466,129 @@ class PacingEngine {
             bridgedMeters = bridgedMeters,
             bridgingDistance = distanceBridge.active,
             resume = resumeDecision,
-            dueAlert = dueAlert
+            dueAlert = dueAlert,
+            live = liveOutput
         )
+    }
+
+    /** 3-s-Leistung des Karoo, notfalls der einzelne Messwert. */
+    private fun measuredPower(now: Long): Double? = smoothed3sPower.latestValue(now) ?: livePower.sampleFor(now)
+
+    private class PlanReserve(
+        val inputWatts: Double? = null,
+        val deltaSeconds: Double? = null,
+        val percent: Double? = null,
+        val justNegative: Boolean = false
+    )
+
+    /**
+     * W′-Bilanz für feste Pläne. Sie läuft in jedem Modus mit: Nach einem Wechsel unterwegs finge sie
+     * sonst bei 100 % an oder rechnete die ganze Zwischenzeit auf einmal nach.
+     */
+    private fun tickPlanReserve(input: TickInput, undecided: Boolean): PlanReserve {
+        val now = input.nowMillis
+        val athlete = input.athlete
+        if (!athlete.isConfigured) {
+            wPrime.reset()
+            lastWPrimeTickMillis = 0L
+            return PlanReserve()
+        }
+        val measured = measuredPower(now)
+        if (!input.rideActive || undecided) {
+            lastWPrimeTickMillis = 0L
+            // Solange offen ist, welcher Stand gilt, lieber keine Zahl als kurz 100 %.
+            return PlanReserve(measured, percent = if (undecided) null else wPrime.percent ?: 100.0)
+        }
+        val watts = measured ?: if (input.ridePaused) 0.0 else null
+        val dt = if (lastWPrimeTickMillis == 0L) 0.0 else (now - lastWPrimeTickMillis) / 1000.0
+        lastWPrimeTickMillis = now
+        wPrime.update(
+            powerWatts = watts,
+            deltaSeconds = dt,
+            criticalPowerWatts = athlete.criticalPowerWatts.toDouble(),
+            capacityJoule = athlete.wPrimeJoule.toDouble(),
+            model = athlete.model,
+            accumulateSubCp = !input.ridePaused
+        )
+        val percent = wPrime.percent
+        val justNegative = percent != null && percent.isFinite() && percent < 0.0 && !wPrimeNegativeLogged
+        if (justNegative) wPrimeNegativeLogged = true
+        return PlanReserve(watts, dt, percent, justNegative)
+    }
+
+    // ------------------------------------------------------------------
+    // Live-Rechnung
+    // ------------------------------------------------------------------
+
+    private fun tickLive(input: TickInput, progress: ProgressResult, automatic: Boolean): LiveOutput {
+        val now = input.nowMillis
+        val seconds = if (lastLiveTickMillis == 0L) 0.0 else (now - lastLiveTickMillis) / 1000.0
+        lastLiveTickMillis = if (input.rideActive) now else 0L
+        val onRoute = input.nav.navigatingRoute && !progress.reversed
+        val out = live.tick(
+            LiveInput(
+                nowMillis = now,
+                seconds = seconds,
+                rideActive = input.rideActive,
+                paused = input.ridePaused,
+                watts = measuredPower(now),
+                rider = input.rider,
+                supply = input.supply.takeIf { automatic },
+                style = when (input.mode) {
+                    PacingMode.TIME_TRIAL -> LiveStyle.TIME_TRIAL
+                    PacingMode.RACE -> LiveStyle.RACE
+                    PacingMode.AUTO, PacingMode.PLAN -> null
+                },
+                course = input.course.takeIf { automatic && onRoute },
+                meters = when (progress.source) {
+                    ProgressSource.RIDE -> null
+                    else -> progress.km * 1000
+                }.takeIf { onRoute },
+                speed = input.speedMetersPerSecond
+            )
+        )
+        liveSection = out.section.takeIf { automatic }
+        return out
+    }
+
+    private fun enqueueLive(event: LiveEvent, input: TickInput) {
+        val now = input.nowMillis
+        val (priority, seconds) = when (event) {
+            is LiveEvent.ReserveLow -> {
+                if (!input.athlete.alertsEnabled) return
+                PRIORITY_W_PRIME to W_PRIME_ALERT_SECONDS
+            }
+            is LiveEvent.Fuel -> {
+                if (event.event.gel) {
+                    gelRepeat = null
+                    openGel = if (event.event.caffeine) GelType.CAFFEINE else GelType.NORMAL
+                    openGelUntilMillis = now + GEL_OPEN_MS
+                }
+                if (event.event.drink) openDrinkUntilMillis = now + DRINK_OPEN_MS
+                (if (event.event.gel) PRIORITY_GEL else PRIORITY_DRINK) to LIVE_ALERT_SECONDS
+            }
+            is LiveEvent.ClimbAhead -> PRIORITY_CLIMB to LIVE_ALERT_SECONDS
+            is LiveEvent.Started, is LiveEvent.Finale -> PRIORITY_INFO to LIVE_ALERT_SECONDS
+        }
+        alertQueue.enqueue(
+            AlertEvent.Live(event),
+            priority = priority,
+            displayMillis = seconds * 1000L,
+            // Zwei Trinkmeldungen oder zwei Anstiege hintereinander helfen niemandem.
+            replaceKey = when (event) {
+                is LiveEvent.ClimbAhead -> "climb"
+                is LiveEvent.Fuel -> if (event.event.gel) null else "drink"
+                else -> null
+            }
+        )
+    }
+
+    /** Dieselbe Meldung als zweite Erinnerung, oder `null`, wenn sie nicht wiederholt wird. */
+    private fun repeatOf(alert: AlertEvent?): AlertEvent? = when (alert) {
+        is AlertEvent.Nutrition -> alert.copy(repeat = true).takeIf { !alert.repeat }
+        is AlertEvent.Live -> alert.copy(repeat = true)
+            .takeIf { !alert.repeat && (alert.event as? LiveEvent.Fuel)?.event?.gel == true }
+        else -> null
     }
 
     // ------------------------------------------------------------------
@@ -490,6 +633,7 @@ class PacingEngine {
         nutritionScheduler.restore(saved.nutrition)
         segmentResolver.restore(saved.segmentPin)
         wPrimeAlarm.restore(saved.wPrimeAlarm)
+        saved.live?.let { live.restore(it, restSeconds = gapSeconds - riddenSeconds, rider = input.rider) }
         // Der Index zählt Intervalle; mit einem anderen Intervall sagt er nichts mehr.
         if (saved.hydrationIntervalMinutes == input.settings.hydration.intervalMinutes) {
             hydrationTimer.restore(saved.hydrationIndex)
@@ -560,18 +704,22 @@ class PacingEngine {
             )
         }
 
-        val repeat = gelRepeat
-        if (repeat != null && now >= repeat.dueAtMillis) {
-            gelRepeat = null
-            // Nach einer langen Pause ist die Wiederholung überholt.
-            if (nutrition.enabled && now - repeat.dueAtMillis <= GEL_REPEAT_STALE_MS) {
-                alertQueue.enqueue(
-                    AlertEvent.Nutrition(repeat.trigger, repeat = true),
-                    priority = PRIORITY_GEL_REPEAT,
-                    displayMillis = nutrition.alertSeconds * 1000L
-                )
-            }
-        }
+    }
+
+    private fun repeatGel(input: TickInput) {
+        val repeat = gelRepeat ?: return
+        val now = input.nowMillis
+        if (now < repeat.dueAtMillis) return
+        gelRepeat = null
+        val planned = repeat.alert is AlertEvent.Nutrition
+        val wanted = if (planned) input.settings.nutrition.enabled else input.supply != null
+        // Nach einer langen Pause ist die Wiederholung überholt.
+        if (!wanted || now - repeat.dueAtMillis > GEL_REPEAT_STALE_MS) return
+        alertQueue.enqueue(
+            repeat.alert,
+            priority = PRIORITY_GEL_REPEAT,
+            displayMillis = (if (planned) input.settings.nutrition.alertSeconds else LIVE_ALERT_SECONDS) * 1000L
+        )
     }
 
     private fun openReminder(now: Long): OpenReminder? {
@@ -605,9 +753,17 @@ class PacingEngine {
         /** Höchstens so schnell (m/s) kam der Fahrer in dieser Lücke voran. */
         private const val RIDDEN_GAP_MAX_SPEED = 20.0
 
+        /** Anzeigedauer der Meldungen aus der Live-Rechnung. */
+        const val LIVE_ALERT_SECONDS = 12
+
+        private const val PRIORITY_CLIMB = 4
         private const val PRIORITY_W_PRIME = 3
         private const val PRIORITY_GEL = 2
         private const val PRIORITY_GEL_REPEAT = 1
+        private const val PRIORITY_INFO = 1
         private const val PRIORITY_DRINK = 0
+
+        private const val LIVE_DEBOUNCE_SECONDS = 3
+        private const val NO_LIMIT = 100_000
     }
 }

@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import io.hammerhead.rollingpower.data.Plan
 import io.hammerhead.rollingpower.data.PlanLibrary
 import io.hammerhead.rollingpower.model.AppSettings
+import io.hammerhead.rollingpower.model.PacingMode
 import io.hammerhead.rollingpower.ui.PlanAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -296,8 +297,10 @@ class PlanLibraryActivity : BaseSettingsActivity() {
         // Direkt zu den Segmenten: Sonst landet man oben im Einstellungs-Screen, die
         // Segmente stehen weit unten, und „Bearbeiten“ sieht aus wie bloßes Aktivieren.
         startActivity(
-            Intent(this, SettingsActivity::class.java)
-                .putExtra(SettingsActivity.EXTRA_FOCUS_SEGMENTS, true)
+            Intent(this, PlanSettingsActivity::class.java)
+                .putExtra(PlanSettingsActivity.EXTRA_FOCUS_SEGMENTS, true)
+                // Die Seite liegt schon darunter und soll nicht doppelt auf dem Stapel stehen.
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
         finish()
     }
@@ -316,6 +319,8 @@ class PlanLibraryActivity : BaseSettingsActivity() {
 
     private fun activateWithToast(plan: Plan) {
         if (activate(plan)) {
+            // Wer einen Plan aktiviert, will nach ihm fahren. Beim bloßen Bearbeiten bleibt der Modus.
+            settingsManager.pacingMode = PacingMode.PLAN
             toast(getString(R.string.plan_activated_fmt, plan.name))
             refresh()
         }

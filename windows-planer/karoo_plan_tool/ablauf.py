@@ -12,6 +12,7 @@ from typing import Protocol
 
 from .device import ActiveState, AdbError
 from .plan import Plan, Settings
+from .profil import Profil, unterschiede
 from .ui_logic import format_km
 from .validation import Issue
 
@@ -26,11 +27,17 @@ class PlanAdb(Protocol):
 
     def push_plan(self, plan: Plan) -> str: ...
 
-    def activate_plan(self, plan_id: str) -> str: ...
+    def activate_plan(self, plan_id: str, modus_behalten: bool = False) -> str: ...
 
     def export_active(self) -> ActiveState: ...
 
     def list_plans(self): ...
+
+
+class ProfilAdb(Protocol):
+    def push_profile(self, profil: Profil) -> None: ...
+
+    def export_profile(self) -> Profil: ...
 
 
 def zusammenfassung(plan: Plan) -> str:
@@ -53,9 +60,15 @@ def zusammenfassung(plan: Plan) -> str:
     return " · ".join(teile)
 
 
-def sendedialog_text(plan: Plan, warnungen: list[Issue]) -> str:
+#: Aktivieren schaltet die App auf den festen Plan um.
+STATT_AUTOMATIK = "Danach gilt auf dem Karoo dieser feste Plan statt der Live-Rechnung."
+
+
+def sendedialog_text(plan: Plan, warnungen: list[Issue], statt_automatik: bool = False) -> str:
     """Text des Hinweis-Dialogs vor dem Übertragen: Zusammenfassung oben, dann die Hinweise."""
     zeilen = [zusammenfassung(plan), ""]
+    if statt_automatik:
+        zeilen += [STATT_AUTOMATIK, ""]
     if warnungen:
         zeilen += [f"•  {w.message}" for w in warnungen]
         zeilen += ["", "Trotzdem übertragen?"]
@@ -128,14 +141,14 @@ def vergleiche_aktiv(gesendet: Plan, aktiv: ActiveState) -> list[str]:
     return sorted(abweichungen)
 
 
-def aktivieren_und_pruefen(adb: PlanAdb, plan: Plan) -> str:
+def aktivieren_und_pruefen(adb: PlanAdb, plan: Plan, modus_behalten: bool = False) -> str:
     """Aktiviert einen auf dem Karoo liegenden Plan und liest den aktiven Stand zurück.
 
     Wirft :class:`AdbError` mit einem Text für den Nutzer, wenn die App nicht bestätigt
     oder der zurückgelesene Stand vom gesendeten abweicht. Nur wenn beides passt, ist
     der Plan „aktiviert und geprüft“.
     """
-    adb.activate_plan(plan.id)
+    adb.activate_plan(plan.id, modus_behalten)
     aktiv = adb.export_active()
     abweichungen = vergleiche_aktiv(plan, aktiv)
     if abweichungen:
@@ -155,6 +168,41 @@ def uebertragen_und_pruefen(adb: PlanAdb, plan: Plan) -> str:
     """Überträgt, aktiviert und liest den aktiven Stand zurück (siehe :func:`aktivieren_und_pruefen`)."""
     adb.push_plan(plan)
     return aktivieren_und_pruefen(adb, plan)
+
+
+def abgleich(hier: Profil, bekannt: Profil | None, karoo: Profil) -> Profil:
+    """Welche Werte im Formular stehen sollen, nachdem der Karoo gelesen ist.
+
+    ``bekannt`` ist der Stand des Karoo beim letzten Mal. Eigene, noch nicht übertragene
+    Änderungen bleiben stehen. Ist der Karoo leer, etwa nach einer Neuinstallation, bleiben
+    die Werte vom PC.
+    """
+    eigene = hier != (bekannt or Profil())
+    if eigene or (hier.leistung and not karoo.leistung):
+        return hier
+    return karoo
+
+
+def profil_uebertragen_und_pruefen(
+    adb: ProfilAdb, profil: Profil, bekannt: Profil | None
+) -> tuple[bool, Profil]:
+    """Überträgt das Profil, liest es zurück und wirft, wenn etwas anderes herauskommt.
+
+    Wurde auf dem Karoo inzwischen etwas geändert, das der Nutzer hier noch nicht gesehen hat,
+    geht nichts hinaus. Rückgabe: ob übertragen wurde, und was jetzt auf dem Karoo steht.
+    """
+    karoo = adb.export_profile()
+    if karoo not in (bekannt, profil):
+        return False, karoo
+    adb.push_profile(profil)
+    zurueck = adb.export_profile()
+    abweichungen = unterschiede(zurueck, profil)
+    if abweichungen:
+        raise AdbError(
+            "Das Profil wurde übertragen, aber auf dem Karoo steht danach etwas anderes: "
+            + ", ".join(abweichungen)
+        )
+    return True, zurueck
 
 
 def finde_karoo_plan(plans, plan_id: str) -> Plan | None:

@@ -5,7 +5,7 @@ Der Übertragungsweg wurde am Gerät verifiziert: Per ``adb push`` abgelegte Dat
 damit für sie les- und schreibbar.
 
 Aktiviert wird ein Plan über einen Broadcast an ``PlanActivationReceiver`` — dadurch muss
-am Karoo nach dem Übertragen nichts mehr angetippt werden.
+am Karoo nach dem Übertragen nichts mehr angetippt werden. Das Profil geht denselben Weg.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from pathlib import Path
 
 from .geraete import AppStand, GeraetStatus
 from .plan import Plan, PlanFormatError
+from .profil import Profil, ProfilFehler
 
 #: Installationskennung der App (``applicationId``) — bestimmt Datenordner und Actions.
 PACKAGE = "de.segmentpacer.karoo"
@@ -31,6 +32,7 @@ CODE_PACKAGE = "io.hammerhead.rollingpower"
 FILES_DIR = f"/sdcard/Android/data/{PACKAGE}/files"
 PLANS_DIR = f"{FILES_DIR}/plans"
 ACTIVE_FILE = f"{FILES_DIR}/active.json"
+PROFILE_FILE = f"{FILES_DIR}/profil.json"
 LOG_DIR = f"{FILES_DIR}/logs"
 #: Ältere Datei zuerst, damit das Protokoll durchgehend von vorn nach hinten liest
 #: (Namen wie in ``DiagnosticsLog.kt`` der App).
@@ -39,6 +41,8 @@ LOG_FILES = ("pacing.1.log", "pacing.log")
 TRACE_LOG_FILES = ("diagnostics.1.log", "diagnostics.log")
 ACTIVATE_ACTION = f"{PACKAGE}.ACTIVATE_PLAN"
 EXPORT_ACTION = f"{PACKAGE}.EXPORT_ACTIVE"
+SET_PROFILE_ACTION = f"{PACKAGE}.SET_PROFILE"
+EXPORT_PROFILE_ACTION = f"{PACKAGE}.EXPORT_PROFILE"
 ACTIVATE_COMPONENT = f"{PACKAGE}/{CODE_PACKAGE}.data.PlanActivationReceiver"
 
 #: Id im Abbild, wenn die aktive Konfiguration zu keinem Plan gehört
@@ -51,6 +55,10 @@ PART_SUFFIX = ".part"
 
 #: Ohne Fenster starten — sonst blitzt unter Windows bei jedem Aufruf eine Konsole auf.
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+_OHNE_PROFIL = (
+    "Die Karoo-App hat nicht geantwortet. Profil und Verpflegung gibt es ab Version 2.0 der App."
+)
 
 _SHA256_RE = re.compile(r"\b([0-9a-fA-F]{64})\b")
 _VERSION_RE = re.compile(r"versionName=(\S+)")
@@ -303,24 +311,19 @@ class Adb:
         self.push_plan(renamed, filename=safe)
         return renamed
 
-    def activate_plan(self, plan_id: str) -> str:
+    def activate_plan(self, plan_id: str, modus_behalten: bool = False) -> str:
         """Aktiviert einen bereits übertragenen Plan.
 
-        Nur eine Antwort, die mit ``OK:`` beginnt, ist Erfolg. Gibt den Namen aus der
+        Die App fährt danach nach diesem festen Plan, außer mit ``modus_behalten``. Nur eine Antwort, die mit ``OK:`` beginnt, ist Erfolg. Gibt den Namen aus der
         Antwort zurück. Alles andere wirft :class:`AdbError` mit einem Text für den Nutzer.
         """
-        answer = self._broadcast(ACTIVATE_ACTION, ["--es", "planId", plan_id])
-        if answer is None:
-            raise AdbError(
-                "Die Karoo-App hat nicht geantwortet. Ist die SegmentPacer-App installiert, "
-                "aktuell und nicht abgestürzt? Der Plan liegt auf dem Karoo, ist aber "
-                "nicht aktiviert."
-            )
-        if answer.startswith("OK:"):
-            return answer[len("OK:"):].strip()
-        if answer.startswith("FEHLER"):
-            raise AdbError(answer)
-        raise AdbError(f"Unerwartete Antwort der Karoo-App: {answer}")
+        return self._anfrage(
+            ACTIVATE_ACTION,
+            ["--es", "planId", plan_id, *(["--ez", "keepMode", "true"] if modus_behalten else [])],
+            "Die Karoo-App hat nicht geantwortet. Ist die SegmentPacer-App installiert, "
+            "aktuell und nicht abgestürzt? Der Plan liegt auf dem Karoo, ist aber "
+            "nicht aktiviert.",
+        )
 
     def export_active(self) -> ActiveState:
         """Liest den auf dem Karoo aktiven Stand.
@@ -329,19 +332,38 @@ class Adb:
         Release-Version per adb nicht lesbar sind. Die App schreibt deshalb auf Anfrage
         ein Abbild im Planformat, das hier geholt wird.
         """
-        answer = self._broadcast(EXPORT_ACTION, [])
-        if answer is None:
-            raise AdbError(
-                "Die Karoo-App hat nicht geantwortet — ist die aktuelle Version installiert?"
-            )
-        if answer.startswith("FEHLER"):
-            raise AdbError(answer)
-        linked = answer.removeprefix("OK:").strip() or None
+        linked = self._anfrage(
+            EXPORT_ACTION,
+            [],
+            "Die Karoo-App hat nicht geantwortet — ist die aktuelle Version installiert?",
+        )
         try:
             plan = Plan.from_json(self._read_remote(ACTIVE_FILE))
         except PlanFormatError as exc:
             raise AdbError(f"Aktiver Stand nicht lesbar: {exc}") from exc
-        return ActiveState(plan, linked)
+        return ActiveState(plan, linked or None)
+
+    # ------------------------------------------------------------------
+    # Profil und Verpflegung (ab App 2.0)
+    # ------------------------------------------------------------------
+
+    def push_profile(self, profil: Profil) -> None:
+        """Überträgt das Profil und lässt es die App übernehmen. Sie prüft alle Werte selbst."""
+        self._run(["shell", f"mkdir -p {_quote(FILES_DIR)}"])
+        self._uebertrage(profil.to_json().encode("utf-8"), PROFILE_FILE)
+        self._anfrage(SET_PROFILE_ACTION, [], _OHNE_PROFIL)
+
+    def export_profile(self) -> Profil:
+        """Liest Profil, Verpflegung und Modus, wie sie auf dem Karoo gerade gelten."""
+        self._anfrage(EXPORT_PROFILE_ACTION, [], _OHNE_PROFIL)
+        try:
+            return Profil.from_json(self._read_remote(PROFILE_FILE))
+        except (ProfilFehler, PlanFormatError) as exc:
+            raise AdbError(f"Das Profil auf dem Karoo ist nicht lesbar: {exc}") from exc
+
+    # ------------------------------------------------------------------
+    # Protokolle
+    # ------------------------------------------------------------------
 
     def fetch_log(self) -> str:
         """Holt das Fahrtprotokoll der App.
@@ -381,6 +403,17 @@ class Adb:
 
     def clear_log(self) -> None:
         self._run(["shell", f"rm -f {_quote(LOG_DIR)}/pacing*.log"])
+
+    def _anfrage(self, action: str, extras: list[str], ohne_antwort: str) -> str:
+        """Broadcast mit Pflichtantwort: der Text hinter ``OK:``, alles andere ist ein Fehler."""
+        answer = self._broadcast(action, extras)
+        if answer is None:
+            raise AdbError(ohne_antwort)
+        if answer.startswith("OK:"):
+            return answer[len("OK:"):].strip()
+        if answer.startswith("FEHLER"):
+            raise AdbError(answer)
+        raise AdbError(f"Unerwartete Antwort der Karoo-App: {answer}")
 
     def _broadcast(self, action: str, extras: list[str]) -> str | None:
         """Schickt einen Broadcast an den Receiver der App und liefert dessen Antwort.
