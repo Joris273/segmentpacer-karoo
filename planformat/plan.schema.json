@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SegmentPacer-Plan",
+  "description": "Format der Plandateien, die der Windows-Planer schreibt und die Karoo-App liest (und umgekehrt). Distanzen in Kilometern, Leistungen in ganzen Watt.",
+  "type": "object",
+  "required": ["formatVersion", "id", "name", "savedAt", "settings"],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": { "const": 2 },
+    "id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "pattern": "\\S" },
+    "savedAt": { "type": "integer", "minimum": 0, "description": "Millisekunden seit 1970" },
+    "settings": { "$ref": "#/$defs/settings" }
+  },
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "required": [
+        "rollingWindowSeconds",
+        "referenceMetric",
+        "distanceBasis",
+        "upperToleranceWatts",
+        "lowerToleranceWatts",
+        "debounceSeconds",
+        "segments",
+        "hydration",
+        "nutrition"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rollingWindowSeconds": { "type": "integer", "minimum": 5, "maximum": 3600 },
+        "referenceMetric": { "enum": ["ROLLING_POWER", "SMOOTHED_3S", "SEGMENT_ROLLING"] },
+        "distanceBasis": { "enum": ["RIDE_DISTANCE", "ROUTE_DISTANCE"] },
+        "upperToleranceWatts": { "type": "integer", "minimum": 0 },
+        "lowerToleranceWatts": { "type": "integer", "minimum": 0 },
+        "debounceSeconds": { "type": "integer", "minimum": 0 },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/segment" } },
+        "hydration": { "$ref": "#/$defs/hydration" },
+        "nutrition": { "$ref": "#/$defs/nutrition" }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["id", "startKm", "endKm", "targetWatts"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "startKm": { "type": "number", "minimum": 0 },
+        "endKm": { "type": "number", "exclusiveMinimum": 0, "description": "muss größer als startKm sein" },
+        "targetWatts": { "type": "integer", "minimum": 0, "maximum": 2000 },
+        "wPrimeFloorPercent": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "hydration": {
+      "type": "object",
+      "required": ["enabled", "intervalMinutes", "alertSeconds", "soundEnabled"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "intervalMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
+        "alertSeconds": { "type": "integer", "minimum": 3, "maximum": 60 },
+        "soundEnabled": { "type": "boolean" }
+      }
+    },
+    "nutrition": {
+      "type": "object",
+      "required": ["enabled", "alertSeconds", "soundEnabled", "points"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "alertSeconds": { "type": "integer", "minimum": 3, "maximum": 60 },
+        "soundEnabled": { "type": "boolean" },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/point" } }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": ["id", "atKm", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "atKm": { "type": "number", "minimum": 0 },
+        "type": { "enum": ["NORMAL", "CAFFEINE"] }
+      }
+    }
+  }
+}

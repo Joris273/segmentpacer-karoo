@@ -1,0 +1,140 @@
+package io.hammerhead.rollingpower.data
+
+import io.hammerhead.rollingpower.pacing.NutritionScheduler
+import io.hammerhead.rollingpower.pacing.RideSnapshot
+import io.hammerhead.rollingpower.pacing.RouteProgressTracker
+import io.hammerhead.rollingpower.pacing.SegmentResolver
+import io.hammerhead.rollingpower.pacing.WPrimeAlarm
+import io.hammerhead.rollingpower.pacing.WPrimeBalance
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Fahrt-Sicherung als JSON. Rein gerätelokal — anders als beim Planformat liest das niemand sonst,
+ * und ein unlesbarer Stand gilt einfach als keiner.
+ */
+object RideSnapshotJson {
+
+    /** Bei jeder Änderung erhöhen: Ein Stand aus einer anderen App-Version wird verworfen. */
+    private const val VERSION = 1
+
+    fun toJson(s: RideSnapshot): String = JSONObject().apply {
+        put("v", VERSION)
+        put("savedAt", s.savedAtWallMillis)
+        put("rideTime", s.rideTimeSeconds)
+        put("rideMeters", s.rideMeters)
+        put("bridged", s.bridgedMeters)
+        putOpt("rideStart", s.rideStartWallMillis)
+        put("ended", s.ended)
+        s.wPrime?.let { w ->
+            put(
+                "wPrime",
+                JSONObject()
+                    .put("joule", w.joule)
+                    .put("capacity", w.capacityJoule)
+                    .put("subCpWs", w.subCpWattSeconds)
+                    .put("subCpS", w.subCpSeconds)
+            )
+        }
+        put(
+            "route",
+            JSONObject()
+                .putOpt("km", s.route.routeKm)
+                .put("atRide", s.route.atRideMeters)
+                .putOpt("length", s.route.routeDistanceMeters)
+                .putOpt("name", s.route.routeName)
+                .put("startRide", s.route.routeStartRideMeters)
+                .put("offRoute", s.route.offRouteRideMeters)
+        )
+        put(
+            "nutrition",
+            JSONObject()
+                .put(
+                    "records",
+                    JSONArray().apply {
+                        s.nutrition.records.forEach { (id, r) ->
+                            put(
+                                JSONObject()
+                                    .put("id", id)
+                                    .put("outcome", r.outcome.name)
+                                    .putOpt("atRide", r.atRideMeters)
+                                    .put("reopened", r.reopened)
+                            )
+                        }
+                    }
+                )
+                .put("known", JSONArray().apply { s.nutrition.knownIds.forEach { put(it) } })
+                .putOpt("lastKm", s.nutrition.lastKm)
+        )
+        putOpt("hydrationIndex", s.hydrationIndex)
+        put("hydrationInterval", s.hydrationIntervalMinutes)
+        s.segmentPin?.let { put("pin", JSONObject().put("id", it.pinnedId).put("km", it.pinKm)) }
+        put(
+            "wPrimeAlarm",
+            JSONObject()
+                .putOpt("segment", s.wPrimeAlarm.segmentId)
+                .putOpt("nextLevel", s.wPrimeAlarm.nextLevelPercent)
+        )
+    }.toString()
+
+    /** `null`, wenn der Text kein vollständiger Stand dieser Version ist. */
+    fun fromJson(text: String): RideSnapshot? = runCatching {
+        val o = JSONObject(text)
+        if (o.optInt("v", 0) != VERSION) return null
+        val route = o.getJSONObject("route")
+        val nutrition = o.getJSONObject("nutrition")
+        val alarm = o.getJSONObject("wPrimeAlarm")
+        RideSnapshot(
+            savedAtWallMillis = o.getLong("savedAt"),
+            rideTimeSeconds = o.getLong("rideTime"),
+            rideMeters = o.getDouble("rideMeters"),
+            bridgedMeters = o.getDouble("bridged"),
+            rideStartWallMillis = o.longOrNull("rideStart"),
+            ended = o.optBoolean("ended", false),
+            wPrime = o.optJSONObject("wPrime")?.let { w ->
+                WPrimeBalance.State(
+                    joule = w.getDouble("joule"),
+                    capacityJoule = w.getDouble("capacity"),
+                    subCpWattSeconds = w.optDouble("subCpWs", 0.0),
+                    subCpSeconds = w.optDouble("subCpS", 0.0)
+                )
+            },
+            route = RouteProgressTracker.State(
+                routeKm = route.doubleOrNull("km"),
+                atRideMeters = route.getDouble("atRide"),
+                routeDistanceMeters = route.doubleOrNull("length"),
+                routeName = route.stringOrNull("name"),
+                routeStartRideMeters = route.getDouble("startRide"),
+                offRouteRideMeters = route.getDouble("offRoute")
+            ),
+            nutrition = NutritionScheduler.State(
+                records = nutrition.getJSONArray("records").objects().associate { r ->
+                    r.getString("id") to NutritionScheduler.Record(
+                        outcome = NutritionScheduler.Outcome.valueOf(r.getString("outcome")),
+                        atRideMeters = r.doubleOrNull("atRide"),
+                        reopened = r.optBoolean("reopened", false)
+                    )
+                },
+                knownIds = nutrition.getJSONArray("known").let { known ->
+                    (0 until known.length()).mapTo(HashSet()) { known.getString(it) }
+                },
+                lastKm = nutrition.doubleOrNull("lastKm")
+            ),
+            hydrationIndex = o.longOrNull("hydrationIndex"),
+            hydrationIntervalMinutes = o.getInt("hydrationInterval"),
+            segmentPin = o.optJSONObject("pin")?.let {
+                SegmentResolver.State(pinnedId = it.getString("id"), pinKm = it.getDouble("km"))
+            },
+            wPrimeAlarm = WPrimeAlarm.State(
+                segmentId = alarm.stringOrNull("segment"),
+                nextLevelPercent = if (alarm.isNull("nextLevel")) null else alarm.getInt("nextLevel")
+            )
+        )
+    }.getOrNull()
+
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+
+    private fun JSONObject.doubleOrNull(key: String): Double? = if (isNull(key)) null else getDouble(key)
+    private fun JSONObject.longOrNull(key: String): Long? = if (isNull(key)) null else getLong(key)
+    private fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
+}

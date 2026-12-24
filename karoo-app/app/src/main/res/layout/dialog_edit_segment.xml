@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ScrollView aussen: der AlertDialog beschneidet zu hohen Inhalt sonst ohne Vorwarnung.
+  Dieser Dialog hat drei Eingabefelder und ist damit noch anfaelliger als der Gel-Dialog.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface_dark"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/tv_dialog_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/dialog_edit_segment_title"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_marginBottom="10dp" />
+
+        <!--
+          Start und Ende nebeneinander: Untereinander brauchte der Dialog vier Zeilen, und
+          die W'-Untergrenze war erst nach dem Scrollen zu sehen - man hielt sie fuer nicht
+          vorhanden.
+        -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginEnd="8dp">
+
+                <TextView
+                    android:id="@+id/tv_dialog_start_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Start (km):"
+                    android:textSize="14sp"
+                    android:textColor="@color/text_secondary" />
+
+                <EditText
+                    android:id="@+id/et_dialog_start_km"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="52dp"
+                    android:inputType="numberDecimal"
+                    android:digits="0123456789.,"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_secondary"
+                    android:background="#2E2E2E"
+                    android:padding="10dp"
+                    android:hint="0.0" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_dialog_end_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Ende (km):"
+                    android:textSize="14sp"
+                    android:textColor="@color/text_secondary" />
+
+                <EditText
+                    android:id="@+id/et_dialog_end_km"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="52dp"
+                    android:inputType="numberDecimal"
+                    android:digits="0123456789.,"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_secondary"
+                    android:background="#2E2E2E"
+                    android:padding="10dp"
+                    android:hint="15.0" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/label_target_watts_dialog"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary" />
+
+        <EditText
+            android:id="@+id/et_dialog_target_watts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:inputType="number"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:background="#2E2E2E"
+            android:padding="10dp"
+            android:layout_marginBottom="12dp"
+            android:hint="@string/hint_target_watts" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_wprime_floor"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary" />
+
+        <EditText
+            android:id="@+id/et_dialog_wprime_floor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
+            android:inputType="number"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_secondary"
+            android:background="#2E2E2E"
+            android:padding="10dp"
+            android:layout_marginBottom="16dp"
+            android:hint="@string/hint_wprime_floor" />
+
+    </LinearLayout>
+</ScrollView>

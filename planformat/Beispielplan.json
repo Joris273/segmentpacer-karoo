@@ -1,0 +1,59 @@
+{
+  "formatVersion": 2,
+  "id": "beispiel-40km",
+  "name": "Beispiel 40 km",
+  "savedAt": 1790500000000,
+  "settings": {
+    "rollingWindowSeconds": 180,
+    "referenceMetric": "SEGMENT_ROLLING",
+    "distanceBasis": "ROUTE_DISTANCE",
+    "upperToleranceWatts": 10,
+    "lowerToleranceWatts": 10,
+    "debounceSeconds": 3,
+    "segments": [
+      {
+        "id": "beispiel-seg-1",
+        "startKm": 0,
+        "endKm": 10,
+        "targetWatts": 200,
+        "wPrimeFloorPercent": 80
+      },
+      {
+        "id": "beispiel-seg-2",
+        "startKm": 10,
+        "endKm": 25,
+        "targetWatts": 220,
+        "wPrimeFloorPercent": 60
+      },
+      {
+        "id": "beispiel-seg-3",
+        "startKm": 25,
+        "endKm": 40,
+        "targetWatts": 240
+      }
+    ],
+    "hydration": {
+      "enabled": true,
+      "intervalMinutes": 20,
+      "alertSeconds": 10,
+      "soundEnabled": true
+    },
+    "nutrition": {
+      "enabled": true,
+      "alertSeconds": 15,
+      "soundEnabled": true,
+      "points": [
+        {
+          "id": "beispiel-gel-1",
+          "atKm": 15,
+          "type": "NORMAL"
+        },
+        {
+          "id": "beispiel-gel-2",
+          "atKm": 30,
+          "type": "CAFFEINE"
+        }
+      ]
+    }
+  }
+}

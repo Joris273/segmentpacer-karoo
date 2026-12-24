@@ -1,0 +1,365 @@
+{
+  "beschreibung": "Gemeinsame Testfälle für App und Planer. Aus 'eingabe' (JSON) oder 'eingabeText' (Rohtext) muss auf beiden Seiten genau 'erwartet' entstehen. 'erwartet': null heißt: Beide Seiten lehnen die Datei ab.",
+  "faelle": [
+    {
+      "name": "Vollständiger Plan mit Umlauten, Emoji und Anführungszeichen",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "voll-1",
+        "name": "Ötztaler „Harz“ ”x” 🏁 \"quer\" W′",
+        "savedAt": 1790500000000,
+        "settings": {
+          "rollingWindowSeconds": 120,
+          "referenceMetric": "SEGMENT_ROLLING",
+          "distanceBasis": "ROUTE_DISTANCE",
+          "upperToleranceWatts": 5,
+          "lowerToleranceWatts": 7,
+          "debounceSeconds": 0,
+          "segments": [
+            { "id": "s1", "startKm": 0, "endKm": 1.8, "targetWatts": 290, "wPrimeFloorPercent": 95 },
+            { "id": "s2", "startKm": 1.8, "endKm": 5.25, "targetWatts": 305 }
+          ],
+          "hydration": { "enabled": true, "intervalMinutes": 10, "alertSeconds": 3, "soundEnabled": false },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 20,
+            "soundEnabled": false,
+            "points": [
+              { "id": "g1", "atKm": 2.5, "type": "NORMAL" },
+              { "id": "g2", "atKm": 4.75, "type": "CAFFEINE" }
+            ]
+          }
+        }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "voll-1",
+        "name": "Ötztaler „Harz“ ”x” 🏁 \"quer\" W′",
+        "savedAt": 1790500000000,
+        "settings": {
+          "rollingWindowSeconds": 120,
+          "referenceMetric": "SEGMENT_ROLLING",
+          "distanceBasis": "ROUTE_DISTANCE",
+          "upperToleranceWatts": 5,
+          "lowerToleranceWatts": 7,
+          "debounceSeconds": 0,
+          "segments": [
+            { "id": "s1", "startKm": 0, "endKm": 1.8, "targetWatts": 290, "wPrimeFloorPercent": 95 },
+            { "id": "s2", "startKm": 1.8, "endKm": 5.25, "targetWatts": 305 }
+          ],
+          "hydration": { "enabled": true, "intervalMinutes": 10, "alertSeconds": 3, "soundEnabled": false },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 20,
+            "soundEnabled": false,
+            "points": [
+              { "id": "g1", "atKm": 2.5, "type": "NORMAL" },
+              { "id": "g2", "atKm": 4.75, "type": "CAFFEINE" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Nur das Nötigste: alles Übrige wird Standard",
+      "eingabe": { "formatVersion": 2, "id": "minimal", "name": "Minimal", "savedAt": 1, "settings": {} },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "minimal",
+        "name": "Minimal",
+        "savedAt": 1,
+        "settings": {
+          "rollingWindowSeconds": 180,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 10,
+          "lowerToleranceWatts": 10,
+          "debounceSeconds": 3,
+          "segments": [],
+          "hydration": { "enabled": false, "intervalMinutes": 15, "alertSeconds": 10, "soundEnabled": true },
+          "nutrition": { "enabled": false, "alertSeconds": 15, "soundEnabled": true, "points": [] }
+        }
+      }
+    },
+    {
+      "name": "Format 1 wird gelesen und als Format 2 geschrieben",
+      "eingabe": {
+        "formatVersion": 1,
+        "id": "alt",
+        "name": "Alter Plan",
+        "savedAt": 1700000000000,
+        "settings": { "segments": [{ "id": "a", "startKm": 0, "endKm": 10, "targetWatts": 200 }] }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "alt",
+        "name": "Alter Plan",
+        "savedAt": 1700000000000,
+        "settings": {
+          "rollingWindowSeconds": 180,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 10,
+          "lowerToleranceWatts": 10,
+          "debounceSeconds": 3,
+          "segments": [{ "id": "a", "startKm": 0, "endKm": 10, "targetWatts": 200 }],
+          "hydration": { "enabled": false, "intervalMinutes": 15, "alertSeconds": 10, "soundEnabled": true },
+          "nutrition": { "enabled": false, "alertSeconds": 15, "soundEnabled": true, "points": [] }
+        }
+      }
+    },
+    {
+      "name": "Werte unter der Grenze werden angehoben",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "unten",
+        "name": "Untergrenzen",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 1,
+          "upperToleranceWatts": -5,
+          "lowerToleranceWatts": -1,
+          "debounceSeconds": -3,
+          "segments": [{ "id": "a", "startKm": 0, "endKm": 1, "targetWatts": 100, "wPrimeFloorPercent": 0 }],
+          "hydration": { "enabled": true, "intervalMinutes": 0, "alertSeconds": 1, "soundEnabled": true },
+          "nutrition": { "enabled": true, "alertSeconds": 0, "soundEnabled": true, "points": [] }
+        }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "unten",
+        "name": "Untergrenzen",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 5,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 0,
+          "lowerToleranceWatts": 0,
+          "debounceSeconds": 0,
+          "segments": [{ "id": "a", "startKm": 0, "endKm": 1, "targetWatts": 100 }],
+          "hydration": { "enabled": true, "intervalMinutes": 1, "alertSeconds": 3, "soundEnabled": true },
+          "nutrition": { "enabled": true, "alertSeconds": 3, "soundEnabled": true, "points": [] }
+        }
+      }
+    },
+    {
+      "name": "Werte über der Grenze werden gekappt, Unbekanntes wird Standard",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "oben",
+        "name": "Obergrenzen",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 99999,
+          "referenceMetric": "HERZFREQUENZ",
+          "distanceBasis": "LUFTLINIE",
+          "segments": [{ "id": "a", "startKm": 0, "endKm": 1, "targetWatts": 100, "wPrimeFloorPercent": 101 }],
+          "hydration": { "enabled": true, "intervalMinutes": 999, "alertSeconds": 600, "soundEnabled": true },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 61,
+            "soundEnabled": true,
+            "points": [{ "id": "g", "atKm": 0.5, "type": "BANANE" }]
+          }
+        }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "oben",
+        "name": "Obergrenzen",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 3600,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 10,
+          "lowerToleranceWatts": 10,
+          "debounceSeconds": 3,
+          "segments": [{ "id": "a", "startKm": 0, "endKm": 1, "targetWatts": 100 }],
+          "hydration": { "enabled": true, "intervalMinutes": 240, "alertSeconds": 60, "soundEnabled": true },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 60,
+            "soundEnabled": true,
+            "points": [{ "id": "g", "atKm": 0.5, "type": "NORMAL" }]
+          }
+        }
+      }
+    },
+    {
+      "name": "Unsortierte Segmente und Punkte werden sortiert, Zahlen mit Komma-Null bleiben ganz",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "sort",
+        "name": "Sortierung",
+        "savedAt": 5,
+        "settings": {
+          "segments": [
+            { "id": "b", "startKm": 10.0, "endKm": 20.0, "targetWatts": 210.0 },
+            { "id": "a", "startKm": 0.0, "endKm": 10.0, "targetWatts": 200.0 }
+          ],
+          "nutrition": {
+            "enabled": true,
+            "points": [
+              { "id": "g2", "atKm": 15.0, "type": "CAFFEINE" },
+              { "id": "g1", "atKm": 5.0, "type": "NORMAL" }
+            ]
+          }
+        }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "sort",
+        "name": "Sortierung",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 180,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 10,
+          "lowerToleranceWatts": 10,
+          "debounceSeconds": 3,
+          "segments": [
+            { "id": "a", "startKm": 0, "endKm": 10, "targetWatts": 200 },
+            { "id": "b", "startKm": 10, "endKm": 20, "targetWatts": 210 }
+          ],
+          "hydration": { "enabled": false, "intervalMinutes": 15, "alertSeconds": 10, "soundEnabled": true },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 15,
+            "soundEnabled": true,
+            "points": [
+              { "id": "g1", "atKm": 5, "type": "NORMAL" },
+              { "id": "g2", "atKm": 15, "type": "CAFFEINE" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Doppelte Kennungen werden eindeutig (Reihenfolge der Datei)",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "doppelt",
+        "name": "Doppelte Kennungen",
+        "savedAt": 5,
+        "settings": {
+          "segments": [
+            { "id": "s", "startKm": 0, "endKm": 5, "targetWatts": 200 },
+            { "id": "s", "startKm": 5, "endKm": 10, "targetWatts": 210 },
+            { "id": "s-2", "startKm": 10, "endKm": 15, "targetWatts": 220 },
+            { "id": "s", "startKm": 15, "endKm": 20, "targetWatts": 230 }
+          ],
+          "nutrition": {
+            "enabled": true,
+            "points": [
+              { "id": "gel", "atKm": 4, "type": "NORMAL" },
+              { "id": "gel", "atKm": 8, "type": "NORMAL" }
+            ]
+          }
+        }
+      },
+      "erwartet": {
+        "formatVersion": 2,
+        "id": "doppelt",
+        "name": "Doppelte Kennungen",
+        "savedAt": 5,
+        "settings": {
+          "rollingWindowSeconds": 180,
+          "referenceMetric": "ROLLING_POWER",
+          "distanceBasis": "RIDE_DISTANCE",
+          "upperToleranceWatts": 10,
+          "lowerToleranceWatts": 10,
+          "debounceSeconds": 3,
+          "segments": [
+            { "id": "s", "startKm": 0, "endKm": 5, "targetWatts": 200 },
+            { "id": "s-2", "startKm": 5, "endKm": 10, "targetWatts": 210 },
+            { "id": "s-2-2", "startKm": 10, "endKm": 15, "targetWatts": 220 },
+            { "id": "s-3", "startKm": 15, "endKm": 20, "targetWatts": 230 }
+          ],
+          "hydration": { "enabled": false, "intervalMinutes": 15, "alertSeconds": 10, "soundEnabled": true },
+          "nutrition": {
+            "enabled": true,
+            "alertSeconds": 15,
+            "soundEnabled": true,
+            "points": [
+              { "id": "gel", "atKm": 4, "type": "NORMAL" },
+              { "id": "gel-2", "atKm": 8, "type": "NORMAL" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Riesige Zielwatt werden nicht umgebrochen, sondern abgelehnt",
+      "eingabeText": "{\"formatVersion\":2,\"id\":\"x\",\"name\":\"x\",\"savedAt\":5,\"settings\":{\"segments\":[{\"id\":\"a\",\"startKm\":0,\"endKm\":1,\"targetWatts\":99999999999}]}}",
+      "erwartet": null
+    },
+    {
+      "name": "Kein JSON",
+      "eingabeText": "das ist kein Plan",
+      "erwartet": null
+    },
+    {
+      "name": "Abgeschnittene Datei",
+      "eingabeText": "{\"formatVersion\":2,\"id\":\"x\",\"name\":\"x\",\"settings\":{\"segments\":[{\"id\":\"a\",\"startKm\":0,",
+      "erwartet": null
+    },
+    {
+      "name": "Liste statt Objekt",
+      "eingabeText": "[1, 2, 3]",
+      "erwartet": null
+    },
+    {
+      "name": "Unbekannte Formatversion",
+      "eingabe": { "formatVersion": 3, "id": "x", "name": "x", "settings": {} },
+      "erwartet": null
+    },
+    {
+      "name": "Formatversion fehlt",
+      "eingabe": { "id": "x", "name": "x", "settings": {} },
+      "erwartet": null
+    },
+    {
+      "name": "Name fehlt",
+      "eingabe": { "formatVersion": 2, "id": "x", "settings": {} },
+      "erwartet": null
+    },
+    {
+      "name": "Name nur Leerzeichen",
+      "eingabe": { "formatVersion": 2, "id": "x", "name": "   ", "settings": {} },
+      "erwartet": null
+    },
+    {
+      "name": "Einstellungen fehlen",
+      "eingabe": { "formatVersion": 2, "id": "x", "name": "x" },
+      "erwartet": null
+    },
+    {
+      "name": "Segment ohne Zielwatt",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "x",
+        "name": "x",
+        "settings": { "segments": [{ "id": "a", "startKm": 0, "endKm": 1 }] }
+      },
+      "erwartet": null
+    },
+    {
+      "name": "Verpflegungspunkt ohne Kilometer",
+      "eingabe": {
+        "formatVersion": 2,
+        "id": "x",
+        "name": "x",
+        "settings": { "nutrition": { "enabled": true, "points": [{ "id": "a", "type": "NORMAL" }] } }
+      },
+      "erwartet": null
+    },
+    {
+      "name": "Distanz ist keine Zahl",
+      "eingabeText": "{\"formatVersion\":2,\"id\":\"x\",\"name\":\"x\",\"settings\":{\"segments\":[{\"id\":\"a\",\"startKm\":0,\"endKm\":\"weit\",\"targetWatts\":100}]}}",
+      "erwartet": null
+    }
+  ]
+}

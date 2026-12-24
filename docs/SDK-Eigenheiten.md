@@ -1,9 +1,10 @@
 # Karoo SDK (karoo-ext 1.1.9) – geprüfte Eigenheiten
 
-Die Punkte sind aus dem dekompilierten AAR bzw. am Karoo 3 (k24, Android 12) verifiziert. Sie
-stehen nicht in der Doku, haben aber jeweils zu echten Fehlern geführt oder hätten es getan.
-Das AAR liegt im Gradle-Cache unter `~/.gradle/caches/modules-2/files-2.1/com.github.hammerheadnav/karoo-ext/1.1.9/`
-und lässt sich mit `javap` untersuchen.
+Die Punkte sind aus dem dekompilierten AAR bzw. am Karoo 3 (k24, Android 12L, zuletzt Karoo OS
+1.674) verifiziert. Sie stehen nicht in der Doku, haben aber jeweils zu echten Fehlern geführt oder
+hätten es getan. Das AAR liegt im Gradle-Cache unter
+`~/.gradle/caches/modules-2/files-2.1/com.github.hammerheadnav/karoo-ext/1.1.9/` und lässt sich mit
+`javap` untersuchen.
 
 ## Verbindung und Streams
 - **`KarooSystemService.connect { }` feuert bei jedem Reconnect erneut mit `true`.** Ohne Guard
@@ -11,26 +12,50 @@ und lässt sich mit `javap` untersuchen.
   `onServiceConnected` meldet alle Consumer selbst neu an. Deshalb beim Disconnect weder den
   Guard zurücksetzen noch die Consumer-Ids verwerfen.
 - **Der POWER-Stream kommt mit 1 Hz, auch bei unverändertem Wert.** Bleiben die Werte 5 s aus,
-  ist das ein echter Sensorabriss.
-- **Die Streams liefern immer SI-Meter**, unabhängig von der Einheit des Nutzers.
-- **`RIDE_TIME` liefert Millisekunden.**
+  ist das ein echter Sensorabriss. Für SPEED gilt dasselbe.
+- **Die Streams liefern immer SI-Einheiten** (Meter, m/s), unabhängig von der Einheit des Nutzers.
+- **`RIDE_TIME` zählt Pausen mit**, sogar die Zeit, in der das Gerät aus war. Die reine
+  Aufzeichnungszeit heißt **`ELAPSED_TIME`**. Beide kommen in Millisekunden.
+- **`RideState.Paused.auto`** unterscheidet Auto-Pause von manueller Pause. Nach fünf Minuten Pause
+  schaltet der Karoo den Bildschirm ab, der Dienst läuft weiter.
+
+## Ohne GPS (Tunnel)
+- **`DISTANCE` bleibt sofort stehen**, auch wenn ein Tempo-Sensor weiter misst (gemessen mit einem
+  Sensor aus einer Extension). Die Strecke wird danach **nicht nachgeholt**.
+- **`SPEED`** läuft mit Tempo-Sensor weiter. Ohne ihn bleibt der letzte Wert zehn Sekunden lang ohne neues
+  Event stehen, dann kommt `Idle`. `LOCATION` meldet ebenfalls nach zehn Sekunden `Idle`.
+- **Die Fahrt läuft weiter** (`Recording`), es gibt keine Auto-Pause.
+- **Nach dem Tunnel** stimmt die Restdistanz mal sofort, mal meldet der Karoo erst rund zehn Sekunden
+  lang einen Rückweg und eine falsche Restdistanz.
+
+`DistanceBridge` zählt die fehlende Strecke deshalb selbst.
+
+## Navigation
+- **`OnNavigationState` meldet nur Änderungen.** Einen gespiegelten Navigationszustand deshalb
+  nie beim Fahrtende zurücksetzen.
 - **`DISTANCE_TO_DESTINATION` sendet im Stand nicht von selbst neu.** Ein gelöschter Spiegelwert
   bleibt leer, bis sich die Position ändert.
 - **Abseits der Route** (schon wenige Meter neben dem Start, erst recht weit entfernt) meldet der
-  Karoo `DISTANCE_TO_DESTINATION = 0` und `rejoinDistance = null`. Am 26.09.2026 hing dieser
-  Zustand bis zu einem Neustart des Karoo. Der `RouteProgressTracker` fängt das ab.
+  Karoo oft `DISTANCE_TO_DESTINATION = 0` und `rejoinDistance = null`, also dasselbe wie am Ziel.
+  In einem Rennen hing dieser Zustand bis zu einem Neustart des Karoo.
 - **`NavigatingRoute.rejoinDistance`** ist der kanonische Off-Route-Indikator (nicht null =
-  off-route), aber nicht verlässlich, siehe oben.
-- **`OnNavigationState` meldet nur Änderungen.** Einen gespiegelten Navigationszustand deshalb
-  nie beim Fahrtende zurücksetzen.
-- **`RideState.Paused.auto`** unterscheidet Auto-Pause von manueller Pause.
+  off-route), kommt aber erst, wenn der Karoo eine Rückführung berechnet hat. Das kann eine Minute
+  dauern. Die Restdistanz enthält dann den Weg zurück, und der kann mehrere Kilometer lang sein,
+  obwohl man nur 250 m neben der Route parallel fährt.
+- **Nach der Rückkehr auf die Route** kommt sofort wieder ein echter Wert, aber erst innerhalb von
+  rund zehn Metern um die Route.
+
+Der `RouteProgressTracker` fängt das ab. `app/src/test/resources/karoo_umleitung_tunnel.csv` enthält eine
+echte Aufzeichnung davon, `KarooAufzeichnungTest` spielt sie ab.
 
 ## Datenfelder
 - **DataPoints eines Extension-DataType dürfen nur `DataType.Field.SINGLE` enthalten.** Mit weiteren
   Feldern verwirft Karoo den ganzen Punkt still (`Filtering invalid datapoint … noExtraFields=false`).
-- **Numerische Extension-Felder zeigen bei `NotAvailable` eine 0**, kein „--“.
-- **`ViewEmitter.updateView` verwirft alles unter 900 ms Abstand** („ignoring updateView, too soon“).
-  Wer einen Render-Diff führt, muss das berücksichtigen, sonst friert das Feld auf dem Platzhalter ein.
+- **Numerische Extension-Felder zeigen bei `NotAvailable` „Kein Sensor“, bei `Searching` „Suchen…“
+  und bei `Idle` eine 0**, wie die eigenen Felder des Karoo vor dem Start. Ohne Wert deshalb `Idle`.
+- **`ViewEmitter.updateView` verwirft alles unter 900 ms Abstand** („ignoring updateView, too soon“)
+  und misst mit der **Wanduhr**. Wird sie zurückgestellt (kommt nach dem Einschalten vor), bleibt das
+  Feld so lange eingefroren. Wer einen Render-Diff führt, muss beides berücksichtigen.
 - **Karoo baut RemoteViews bei jedem `updateView` komplett neu auf.** Schriftgrößen, Sichtbarkeit
   und Tap-Intent müssen deshalb in jedem Update mit.
 - **`UpdateGraphicConfig(showHeader = false)`**, sonst zeichnet Karoo einen zweiten Header.
@@ -42,11 +67,27 @@ und lässt sich mit `javap` untersuchen.
   Feldwechsel. Ihn nur auf ein Kind-Element legen (bei uns die Kopfzeile).
 - **Extension-Werte landen nicht in der FIT-Datei.**
 
-## Meldungen und Sonstiges
+## Meldungen
 - **`InRideAlert`**: `backgroundColor`/`textColor` sind `@ColorRes`, `icon` ist `@DrawableRes`.
-  Alle sieben Argumente sind Pflicht. Angezeigt wird die Meldung **nur während einer Aufzeichnung**.
+  Alle sieben Argumente sind Pflicht.
+- **Kommt eine zweite Meldung, während die erste noch sichtbar ist, verwirft der Karoo sie
+  ersatzlos.** `dispatch` liefert trotzdem `true`. Deshalb die `AlertQueue`.
+- **Meldungen erscheinen nur während einer Aufzeichnung und nur auf der Fahrtseite.** Zurückziehen
+  lässt sich eine Meldung nicht.
 - **`PlayBeepPattern`** kennt keine Lautstärke. Hohe Frequenzen ab 880 Hz sind im Fahrbetrieb
-  unangenehm.
+  unangenehm. Sind die Audio-Warnungen des Karoo aus (Leiste von oben → System → Glocke), bleibt der Ton
+  stumm. Die Android-Lautstärke wirkt auf den Summer nicht.
+
+## Prozess und Gerät
+- **Nach einem Absturz** startet der Karoo den Dienst nach etwa fünf Sekunden neu. Der erste
+  Fahrtzustand ist dann sofort `Recording`.
+- **Nach einem Neustart des Geräts** kommt zuerst `Idle`. Der Karoo fragt „Fährst du noch?“, und „Weiter“
+  führt in eine **manuelle Pause** (`Paused(auto=false)`), auch wenn man rollt. Erst ▶ nimmt wieder auf.
+  Fahrzeit und Distanz kommen rund fünf Sekunden nach „Weiter“. Die Uhr kann dabei springen, gesehen
+  wurden zehn Sekunden bis knapp eine Minute.
+- **Der Karoo sichert seine Aufzeichnung nur einmal je Minute.** Nach einem Neustart setzen
+  `ELAPSED_TIME` und `DISTANCE` entsprechend früher wieder auf (gemessen: 54 s und 537 m). Einstellungen
+  und Dateien der eigenen App sind dagegen bis zur letzten Sekunde da.
 - **Bonus-Actions** (`<BonusAction actionId=… displayName=…/>` in `extension_info.xml`) feuern nur
   über eine gekoppelte Controller-Taste. Sie erscheinen weder im Fahrtmenü noch in den
   Einstellungen.
@@ -54,3 +95,11 @@ und lässt sich mit `javap` untersuchen.
 - **Es gibt keinen App-Drawer für sideloadete Apps.** Erreichbar sind sie über Einstellungen → Apps
   oder über ein Datenfeld. Der Screen „Erweiterungen“ ist der Store-Katalog von Hammerhead.
 - **Der ▶-Knopf auf dem Startbildschirm startet sofort eine Aufzeichnung.**
+
+## Ohne Rad testen
+Der Karoo nutzt den normalen Android-Provider `gps`. Eine Test-App mit Mock-Location-Recht
+(`adb shell appops set <paket> android:mock_location allow`) kann ihn eine Route „fahren“ lassen, und eine
+Extension kann über `startScan`/`connectDevice` Leistung und Tempo als virtuelle Sensoren liefern. So
+lassen sich Umleitung, Tunnel, Sensorausfall, Absturz und Neustart am echten Gerät prüfen. Danach
+das Test-GPS mit `removeTestProvider` abmelden und die Test-App deinstallieren, sonst bleibt das echte GPS
+aus. Ob es zurück ist, zeigt `dumpsys location`: Hinter „gps provider“ darf kein `[mock]` stehen.

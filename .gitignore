@@ -28,7 +28,7 @@ venv/
 
 # --- Protokolle und eigene Pläne ---
 *.log
-planer/plans/
+windows-planer/plans/
 
 # --- System ---
 .DS_Store
