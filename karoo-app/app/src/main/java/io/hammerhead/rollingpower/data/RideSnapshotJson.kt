@@ -1,7 +1,11 @@
 package io.hammerhead.rollingpower.data
 
 import io.hammerhead.rollingpower.live.ArrivalEstimator
+import io.hammerhead.rollingpower.live.ClimbGuide
+import io.hammerhead.rollingpower.live.ClimbMemory
+import io.hammerhead.rollingpower.live.ClimbTimer
 import io.hammerhead.rollingpower.live.FuelPlanner
+import io.hammerhead.rollingpower.live.GradeShare
 import io.hammerhead.rollingpower.live.LiveCoach
 import io.hammerhead.rollingpower.pacing.NutritionScheduler
 import io.hammerhead.rollingpower.pacing.RideSnapshot
@@ -18,8 +22,11 @@ import org.json.JSONObject
  */
 object RideSnapshotJson {
 
-    /** Bei jeder Änderung erhöhen: Ein Stand aus einer anderen App-Version wird verworfen. */
-    private const val VERSION = 2
+    /** Bei jeder Änderung erhöhen: Ein Stand mit unbekannter Nummer wird verworfen. */
+    private const val VERSION = 3
+
+    /** So alt darf ein Stand sein. Seit 2 (App 2.0) kam nur das Bergfeld dazu, und das darf fehlen. */
+    private const val OLDEST = 2
 
     fun toJson(s: RideSnapshot): String = JSONObject().apply {
         put("v", VERSION)
@@ -119,7 +126,66 @@ object RideSnapshotJson {
         put("finale", s.finale)
         put("finished", s.finished)
         put("reserveLow", s.reserveLow)
+        s.climb?.let { put("climb", climbToJson(it)) }
     }
+
+    private fun climbToJson(s: ClimbGuide.State): JSONObject = JSONObject().apply {
+        putOpt("start", s.climbStart)
+        s.timer?.let { t ->
+            put(
+                "timer",
+                JSONObject()
+                    .put("share", t.share.name)
+                    .put("work", t.work)
+                    .put("weight", t.weight)
+                    .put("real", t.real)
+                    .put("model", t.model)
+                    .put("waiting", t.waiting)
+                    .put("speed", t.speed)
+                    .putOpt("power", t.power)
+            )
+        }
+        put("work", s.work)
+        put("seconds", s.seconds)
+        put(
+            "memory",
+            JSONObject()
+                .put("work", s.memory.work)
+                .put("seconds", s.memory.seconds)
+                .put("real", s.memory.real)
+                .put("model", s.memory.model)
+                .put("blindReal", s.memory.blindReal)
+                .put("blindModel", s.memory.blindModel)
+        )
+    }
+
+    private fun climbFromJson(o: JSONObject) = ClimbGuide.State(
+        climbStart = o.doubleOrNull("start"),
+        timer = o.optJSONObject("timer")?.let { t ->
+            ClimbTimer.State(
+                share = GradeShare.valueOf(t.getString("share")),
+                work = t.getDouble("work"),
+                weight = t.getDouble("weight"),
+                real = t.getDouble("real"),
+                model = t.getDouble("model"),
+                waiting = t.getDouble("waiting"),
+                speed = t.getDouble("speed"),
+                power = t.doubleOrNull("power")
+            )
+        },
+        work = o.getDouble("work"),
+        seconds = o.getDouble("seconds"),
+        memory = o.getJSONObject("memory").let { m ->
+            ClimbMemory(
+                work = m.getDouble("work"),
+                seconds = m.getDouble("seconds"),
+                real = m.getDouble("real"),
+                model = m.getDouble("model"),
+                blindReal = m.getDouble("blindReal"),
+                blindModel = m.getDouble("blindModel")
+            )
+        }
+    )
 
     private fun liveFromJson(o: JSONObject) = LiveCoach.State(
         fast = o.getDouble("fast"),
@@ -156,13 +222,14 @@ object RideSnapshotJson {
         started = o.getBoolean("started"),
         finale = o.getBoolean("finale"),
         finished = o.getBoolean("finished"),
-        reserveLow = o.getBoolean("reserveLow")
+        reserveLow = o.getBoolean("reserveLow"),
+        climb = o.optJSONObject("climb")?.let { climbFromJson(it) }
     )
 
-    /** `null`, wenn der Text kein vollständiger Stand dieser Version ist. */
+    /** `null`, wenn der Text kein vollständiger Stand ist, den diese App versteht. */
     fun fromJson(text: String): RideSnapshot? = runCatching {
         val o = JSONObject(text)
-        if (o.optInt("v", 0) != VERSION) return null
+        if (o.optInt("v", 0) !in OLDEST..VERSION) return null
         val route = o.getJSONObject("route")
         val nutrition = o.getJSONObject("nutrition")
         val alarm = o.getJSONObject("wPrimeAlarm")

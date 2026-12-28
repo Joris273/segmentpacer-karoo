@@ -2,6 +2,7 @@ package io.hammerhead.rollingpower.alerts
 
 import android.content.Context
 import io.hammerhead.rollingpower.R
+import io.hammerhead.rollingpower.live.ClimbView
 import io.hammerhead.rollingpower.live.FuelCheck
 import io.hammerhead.rollingpower.live.FuelEvent
 import io.hammerhead.rollingpower.live.FuelPlanner
@@ -86,6 +87,52 @@ class LiveTexts(private val units: UnitFormatter, private val text: (Int, Array<
             else -> ""
         }
     }
+
+    /** Kopfzeile im Bergfeld: worauf gezählt wird. Bei einem einzigen Anstieg ohne Nummer. */
+    fun climbHeader(climb: ClimbView): String {
+        val number = climb.number?.takeIf { climb.count > 1 }?.let { "$it/${climb.count}" }
+        return when (climb.kind) {
+            ClimbView.Kind.TO_TOP ->
+                if (number == null) string(R.string.climb_header_top) else string(R.string.climb_header_top_fmt, number)
+            ClimbView.Kind.TO_CLIMB ->
+                if (number == null) string(R.string.climb_header_next) else string(R.string.climb_header_next_fmt, number)
+            ClimbView.Kind.TO_FINISH -> string(R.string.climb_header_finish)
+            else -> string(R.string.climb_header)
+        }
+    }
+
+    /** Die große Zahl im Bergfeld. Sie ist schon ruhig und gerundet, siehe [ClimbView.seconds]. */
+    fun climbNumber(climb: ClimbView): String {
+        val seconds = climb.seconds ?: return string(R.string.field_no_value)
+        val minutes = seconds / 60
+        return when {
+            climb.fine -> string(R.string.climb_minutes_seconds_fmt, minutes, seconds % 60)
+            minutes < 60 -> string(R.string.live_minutes_fmt, minutes)
+            else -> string(R.string.live_hours_fmt, minutes / 60, minutes % 60)
+        }
+    }
+
+    /** Unterzeile im Bergfeld. */
+    fun climbSubText(climb: ClimbView): String {
+        val meters = climb.meters ?: 0.0
+        val percent = ((climb.grade ?: 0.0) * 100).roundToInt()
+        return when (climb.kind) {
+            ClimbView.Kind.TO_TOP ->
+                string(R.string.climb_top_fmt, shortDistance(meters), (climb.gain ?: 0.0).roundToInt(), percent)
+            ClimbView.Kind.TO_CLIMB ->
+                string(R.string.climb_next_fmt, shortDistance(meters), units.formatDistance((climb.length ?: 0.0) / 1000), percent)
+            ClimbView.Kind.TO_FINISH -> string(R.string.live_left_fmt, distance(meters))
+            ClimbView.Kind.NO_PROFILE -> string(R.string.live_no_profile)
+            ClimbView.Kind.COMPUTING -> string(R.string.live_computing)
+            ClimbView.Kind.NO_POSITION -> string(R.string.climb_no_position)
+            ClimbView.Kind.FINISHED -> string(R.string.live_finished)
+            ClimbView.Kind.NO_ROUTE -> string(R.string.climb_no_route)
+        }
+    }
+
+    /** Ab zehn Kilometern ohne Nachkommastelle, sonst passt die Zeile nicht auf ein halbes Feld. */
+    private fun shortDistance(meters: Double): String =
+        if (units.toDisplay(meters / 1000) < 9.95) distance(meters) else units.formatDistance(meters / 1000, decimals = 0)
 
     /** Überschrift und Text darunter für eine Meldung. */
     fun alert(event: LiveEvent, repeat: Boolean = false): Pair<String, String> = when (event) {

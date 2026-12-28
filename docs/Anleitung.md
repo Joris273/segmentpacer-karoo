@@ -1,14 +1,27 @@
-# SegmentPacer 2.0 – Anleitung
+# SegmentPacer 2.1 – Anleitung
 
 SegmentPacer ist eine Extension für den **Hammerhead Karoo**. Aus dem Höhenprofil deiner Route und
 deinen Leistungswerten rechnet sie laufend aus, **wie viel Watt du fahren kannst**. Dazu zeigt sie deine
-**W′-Reserve** und meldet, **wann du trinken und wann du ein Gel nehmen solltest**. Feste Pläne mit
-Zielwatt je Abschnitt gehen weiterhin. Am PC hilft der **SegmentPacer Planer**.
+**W′-Reserve** und **wie lange es noch bis oben dauert**, und sie meldet, **wann du trinken und wann du ein
+Gel nehmen solltest**. Feste Pläne mit Zielwatt je Abschnitt gehen weiterhin. Am PC hilft der
+**SegmentPacer Planer**.
 
 Die App ist auf Deutsch und ein privates Projekt. Sie ist nicht von Hammerhead. Ihre Zahlen sind
 Vorschläge: Fühlt sich etwas falsch an, gilt dein Gefühl.
 
 ---
+
+## Neu in 2.1
+
+- **Neues Feld „Climb Time“:** am Berg die Zeit bis oben, dazwischen die Zeit bis zum nächsten Berg. Es geht
+  auch ohne geladene Route und mit festem Plan. Mehr dazu unter [Das Bergfeld lesen](#das-bergfeld-lesen).
+- **Zeit bis ins Ziel:** Nach einem Start aus dem Stand war sie zu kurz, im Bergzeitfahren anfangs um rund
+  8 %. Das stimmt jetzt. An der Vorgabe ändert es fast nichts.
+- **Einfahren und Umleitungen** bringen Zeiten und Vorgabe nicht mehr durcheinander. Kommst du nach dem
+  Einfahren zurück an den Start, beginnt die Strecke von vorn.
+- **CP oder Gewicht unterwegs ändern:** Alle Zeiten passen danach sofort zu den neuen Werten.
+
+Der Planer ist unverändert und bleibt bei Version 2.0.
 
 ## Neu in 2.0
 
@@ -31,7 +44,7 @@ bleiben erhalten.
 
 | Datei | Wofür |
 |---|---|
-| `SegmentPacer-2.0.apk` | Die App für den Karoo |
+| `SegmentPacer-2.1.apk` | Die App für den Karoo |
 | `SegmentPacer-Planer-2.0.exe` | PC-Programm (Windows) für Profil, Verpflegung und feste Pläne, optional |
 | `Beispielplan.json` | Ein fester Plan über 40 km zum Ausprobieren |
 | `Anleitung.md` | Diese Anleitung |
@@ -48,12 +61,12 @@ Die aktuelle Version gibt es unter
 
 **Karoo 3, per Handy:** Drücke auf dem Handy lange auf diesen Link, wähle
 **Teilen → Hammerhead Companion App** und tippe am Karoo auf **Installieren**:
-`https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-2.0.apk`
+`https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-2.1.apk`
 
 **Per PC (Karoo 2 und 3):**
 1. Am Karoo die Entwickleroptionen und das **USB-Debugging** einschalten.
 2. `adb` installieren. Es gehört zu den „Android SDK Platform-Tools“ von Google.
-3. Den Karoo per USB anschließen und `adb install -r SegmentPacer-2.0.apk` ausführen.
+3. Den Karoo per USB anschließen und `adb install -r SegmentPacer-2.1.apk` ausführen.
 
 Updates installierst du genauso. Pläne und Einstellungen bleiben dabei erhalten.
 
@@ -65,11 +78,13 @@ Updates installierst du genauso. Pläne und Einstellungen bleiben dabei erhalten
    „SegmentPacer“ findest du:
    - **Target Power:** die Wattvorgabe, das wichtigste Feld.
    - **W′ Reserve:** wie viel Kraft über deiner Schwelle noch da ist, in Prozent.
+   - **Climb Time:** die Zeit bis oben, zwischen den Bergen die Zeit bis zum nächsten.
    - **Rolling Power** und **Segment Power:** ruhige Leistungsschnitte, vor allem für feste Pläne.
 
-   Lege Target Power und W′ Reserve in das Karoo-Profil, mit dem du das Rennen fährst, am besten in die
-   **obere Hälfte** der Seite. Am Anstieg klappt der Karoo seine Steigungsanzeige auf und verdeckt die untere.
-   Mit einem Wisch nach unten schiebst du sie wieder weg.
+   Lege die ersten drei in das Karoo-Profil, mit dem du das Rennen fährst, am besten in die **obere Hälfte**
+   der Seite. Am Anstieg klappt der Karoo seine Steigungsanzeige auf und verdeckt die untere. Mit einem Wisch
+   nach unten schiebst du sie wieder weg. Lesbar sind sie auch in der kleinsten Kachel, bei zehn Feldern auf
+   einer Seite. Nimm dann die oberen beiden Reihen.
 2. **Hauptmenü öffnen:** Tippe auf die **Kopfzeile mit dem ⚙** eines Feldes. Ein langer Druck auf den
    übrigen Bereich tauscht das Feld wie gewohnt aus. Es geht auch über Karoo-Einstellungen → Apps →
    SegmentPacer.
@@ -145,6 +160,42 @@ Rennen. Fährst du ein flaches Zeitfahren oder am Berg in einer Gruppe, wähle i
 
 ---
 
+## Das Bergfeld lesen
+
+„Climb Time“ zeigt, wie lange es noch dauert. Was gemeint ist, steht in der Kopfzeile:
+
+| Kopfzeile | Große Zahl | Darunter |
+|---|---|---|
+| **BIS OBEN 3/4** | Zeit bis zur Kuppe | Strecke, Höhenmeter und mittlere Steigung bis oben |
+| **BERG 3/4 IN** | Zeit bis zum Fuß des nächsten Bergs | Entfernung, dann Länge und Steigung des Bergs |
+| **BIS INS ZIEL** | nach dem letzten Berg: Zeit bis ins Ziel | Entfernung |
+| **BERGZEIT** | `---` | warum es gerade keine Zahl gibt |
+
+„3/4“ heißt: der dritte von vier Bergen. Es zählen dieselben wie im Zielfeld, also Anstiege ab etwa
+100 Sekunden. Am Berg ist die Kachel **blau**, sonst grau. Bewertet wird hier nichts.
+
+- **Womit gerechnet wird:** mit der Leistung, die du auf diesem Berg wirklich trittst, deinem Gewicht und den
+  Steigungen, die noch kommen. Für flache Stücke nimmt die App weniger Leistung an, für steile mehr, so wie man
+  am Berg eben tritt. Am Fuß gilt zuerst eine Annahme: im Zeitfahren die Vorgabe, sonst dein Schnitt an den
+  bisherigen Bergen und beim ersten Berg 80 % der CP.
+- **Sie lernt mit.** Bist du bei gleicher Leistung schneller oder langsamer als gerechnet, etwa durch Wind oder
+  Gepäck, gleicht die App das nach und nach aus und nimmt es zum nächsten Berg mit.
+- **Die Zahl springt nicht.** Sie zählt mit der Uhr herunter und passt sich nach und nach an. Trittst du
+  plötzlich fester, steckt nach einer Minute ein Viertel der Änderung darin, nach drei Minuten gut die Hälfte.
+- **Wie genau:** An 64 echten Anstiegen lag sie typisch 8 % daneben, in den letzten zwei Minuten 7 Sekunden.
+  Am genauesten ist sie bei gleichmäßigem Tritt, in einem Bergzeitfahren waren es 3 %. Ab zehn Minuten zeigt
+  sie deshalb ganze Minuten, darunter Schritte von 5 Sekunden.
+- **Zwei Zeiten im Zeitfahren:** Das Zielfeld rechnet damit, dass du die Vorgabe fährst, das Bergfeld mit dem,
+  was du wirklich trittst. Endet der Berg im Ziel und zeigt das Bergfeld mehr an, fährst du unter der Vorgabe.
+- **Ohne Route** kommt die Zahl, sobald der Karoo selbst einen Anstieg erkennt, meist nach 50 bis 100 m.
+  Zwischen den Bergen bleibt das Feld dann leer. Der Karoo schätzt dabei, welche Straße du nimmst. Fährst du
+  anders, stimmt „bis oben“ erst nach dem Abbiegen wieder. Mit geladener Route kann das nicht passieren.
+- **In der Steigungsanzeige des Karoo** geht es auch: Karoo-Profil bearbeiten → Climber →
+  „Climber-Schublade konfigurieren“. Zu sehen ist es dort, wenn du die Anzeige am Berg ganz nach oben ziehst.
+- **Pause und Stand:** Die Zahl bleibt stehen.
+
+---
+
 ## Meldungen
 
 | Meldung | Wann |
@@ -185,10 +236,14 @@ Rennen. Fährst du ein flaches Zeitfahren oder am Berg in einer Gruppe, wähle i
 
 - **Zu schnell oder zu langsam gefahren:** Du musst nichts tun. Die Zahl passt sich an.
 - **Pause:** Die Reserve erholt sich weiter. Meldungen zum Essen und Trinken ruhen.
+- **Einfahren mit laufender Aufzeichnung:** Das geht. Bis zu einer halben Minute nach dem Start erkennt der
+  Karoo die Route wieder, dann beginnt die Strecke von vorn. Nur die Reserve und deine Verpflegung laufen weiter.
+- **Umgedreht am Berg:** Zurückrollen zählt nicht. So lange stimmen Kilometer und Zeiten nicht, rund
+  10 Sekunden nach dem Wenden passen sie wieder.
 - **Leistungsmesser ausgefallen:** Nach 8 Sekunden zeigt das Feld grau „Kein Signal“, bis wieder Werte
   kommen. Die Reserve bleibt so lange stehen.
 - **Umleitung:** Nach 300 m abseits der Route zählt die App den Kilometer selbst weiter. Beim Wiedereinstieg
-  gilt der dortige Streckenkilometer.
+  gilt der dortige Streckenkilometer. Dein Tempo auf der Umleitung ändert die Zeiten nicht.
 - **Tunnel:** Ohne GPS zählt der Karoo keine Strecke. SegmentPacer schätzt sie nach etwa 5 Sekunden
   selbst, mit dem Tempo-Sensor recht genau, sonst mit deiner letzten Geschwindigkeit, solange du trittst.
 - **Neustart des Karoo unterwegs:** Beantworte die Frage „Fährst du noch?“ mit **„Weiter“** und tippe
@@ -268,7 +323,7 @@ anderen taugen nur für Intervalle und zeigen in langen Anstiegen zu viel Reserv
 
 1. Profil prüfen: Stimmen CP, W′ und Gewicht?
 2. Verpflegung prüfen: Ist eingetragen, was wirklich am Rad ist?
-3. Das Karoo-Profil mit Target Power und W′ Reserve wählen und die Route laden.
+3. Das Karoo-Profil mit den SegmentPacer-Feldern wählen und die Route laden.
 4. Im Zielfeld nachsehen: Steht dort „Zum Start · etwa …“, ist alles bereit. Passt der Modus nicht, wähle ihn
    im Hauptmenü von Hand.
 5. Testmodus ausschalten (kein `●` in der Kopfzeile).
@@ -313,3 +368,5 @@ aus.
 - Abseits einer geladenen Route meldet der Karoo manchmal „0 m bis zum Ziel“.
   SegmentPacer fängt das ab (Anzeige `≈`). Ein Neustart des Karoo samt neu geladener
   Route behebt den Zustand im Karoo.
+- Im Ziel beendet der Karoo die Route. Willst du sie gleich **noch einmal fahren**, lade sie neu. Sonst bleiben
+  die Felder bei „Im Ziel“.

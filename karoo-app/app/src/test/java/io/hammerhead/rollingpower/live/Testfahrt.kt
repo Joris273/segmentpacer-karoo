@@ -1,8 +1,10 @@
 package io.hammerhead.rollingpower.live
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -16,6 +18,29 @@ internal fun unruhigerTritt(sekunden: Int): DoubleArray {
     }
     val schnitt = roh.average()
     return DoubleArray(sekunden) { roh[it] / schnitt }
+}
+
+/**
+ * Radfahrer mit Schwung, Gewicht und Gegenwind, in Hundertstelsekunden und ohne [SpeedTable] gerechnet:
+ * die unabhängige Gegenprobe zum Bergfeld.
+ */
+internal class Radler(private val rider: Rider, anfangs: Double, private val gegenwind: Double = 0.0) {
+    private val luft = SpeedTable.airDensity(SpeedTable.DEFAULT_ALTITUDE)
+    var tempo = max(anfangs, 1.0)
+        private set
+
+    /** @return Meter in [sekunden]. */
+    fun fahre(watts: Double, steigung: Double, sekunden: Double = 1.0): Double {
+        var meter = 0.0
+        repeat((sekunden * 100).roundToInt()) {
+            val wind = tempo + gegenwind
+            val widerstand = rider.mass * 9.81 * (rider.crr + steigung) + 0.5 * luft * rider.cda * wind * abs(wind)
+            val neu = max(tempo + (0.975 * watts / tempo - widerstand) / rider.mass / 100, 0.8)
+            meter += (tempo + neu) / 200
+            tempo = neu
+        }
+        return meter
+    }
 }
 
 /** Ausgedachte Strecken, dieselben wie in `referenz/goldwerte.py`. */
@@ -40,6 +65,11 @@ internal object Teststrecken {
             120 + huegel(x, 18_000.0, 27_000.0, 520.0, 36_000.0) + huegel(x, 52_000.0, 55_500.0, 230.0, 59_000.0) +
                 6 * sin(x / 1400) + 2 * sin(x / 330)
         }
+    }
+
+    /** Zwei Rampen zu je 3 km mit 7 %, dazwischen 700 m eben. Ein Anstieg für Karoo und App. */
+    fun mitFlachstueck(): Course = aus(10_000) { x ->
+        300 + .07 * ((x - 2_000).coerceIn(0.0, 3_000.0) + (x - 5_700).coerceIn(0.0, 3_000.0))
     }
 
     /** Topfeben, 30 km. */
@@ -79,6 +109,20 @@ internal class Testfahrt(
         private set
     private var leer = false
 
+    /** Mit festem Plan rechnet nur noch das Bergfeld. */
+    var festerPlan = false
+    var planWatts: Double? = null
+
+    /** `false` auf der Anfahrt: Die Position steht dann noch auf dem Streckenanfang. */
+    var angesetzt = true
+
+    /** Abseits der Route: Die App zählt die Position nur weiter. */
+    var abseits = false
+
+    /** Ohne Route weiß die App nur, was der Karoo über den laufenden Anstieg meldet. */
+    var ohneRoute = false
+    var karooBerg: FreeClimb? = null
+
     val events = mutableListOf<Pair<Int, LiveEvent>>()
     var out: LiveOutput = melde(watts = null, faehrt = false)
         private set
@@ -90,8 +134,8 @@ internal class Testfahrt(
         watts: Double?,
         faehrt: Boolean = true,
         pausiert: Boolean = false,
-        strecke: Course? = course,
-        ort: Double? = meters,
+        strecke: Course? = course.takeUnless { ohneRoute },
+        ort: Double? = meters.takeUnless { ohneRoute },
         speed: Double? = null,
         dt: Double = 1.0
     ): LiveOutput {
@@ -99,7 +143,8 @@ internal class Testfahrt(
         val neu = coach.tick(
             LiveInput(
                 nowMillis = millis, seconds = dt, rideActive = faehrt, paused = pausiert, watts = watts, rider = rider,
-                supply = supply, style = style, course = strecke, meters = ort, speed = speed
+                supply = supply, style = style, course = strecke, meters = ort, speed = speed,
+                anchored = angesetzt, offRoute = abseits, pacing = !festerPlan, planWatts = planWatts, freeClimb = karooBerg
             )
         )
         events += neu.events.map { seconds to it }

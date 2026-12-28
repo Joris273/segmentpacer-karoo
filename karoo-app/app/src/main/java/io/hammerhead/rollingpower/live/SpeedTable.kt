@@ -6,6 +6,19 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sqrt
+
+/**
+ * Eigene Leistung, gerade so weit geglättet, dass sie zum Tempo passt. Einzelwerte springen zu stark, und
+ * der Nachlauf der Sauerstoffaufnahme ist zu lang: Beim Start aus dem Stand sähe es minutenlang so aus,
+ * als ginge es mit wenig Leistung erstaunlich schnell bergauf.
+ *
+ * Nur beim Fahren fortschreiben. Nach einem Halt geht es mit der Leistung von davor weiter.
+ */
+internal fun steadyPower(before: Double?, now: Double, seconds: Double): Double =
+    if (before == null) now else before + (now - before) * (1 - exp(-seconds / STEADY_SECONDS))
+
+private const val STEADY_SECONDS = 10.0
 
 /**
  * Sekunden je Meter nach Steigung und Leistung, aus Gewicht, Roll- und Luftwiderstand.
@@ -13,24 +26,30 @@ import kotlin.math.pow
  * Einmal je Profil gerechnet, danach nur noch nachgeschlagen: Die Suche nach der Vorgabe braucht
  * diese Werte viele tausend Mal.
  */
-class SpeedTable(rider: Rider, altitudeMeters: Double = DEFAULT_ALTITUDE) {
+class SpeedTable(val rider: Rider, altitudeMeters: Double = DEFAULT_ALTITUDE) {
+
+    /** Tempo in m/s, das [roll] fortschreibt. */
+    class Motion(var speed: Double)
 
     val levelCount: Int = floor(Q_MAX / Q_STEP + 0.5).toInt() + 1
     val gradeCount: Int = floor((GRADE_MAX - GRADE_MIN) / GRADE_STEP + 0.5).toInt() + 1
 
     private val times: Array<DoubleArray>
+    private val air = airDensity(altitudeMeters)
 
     /** Gewicht der Anstrengung: Je höher die Potenz, desto gleichmäßiger wird verteilt. */
     private val effort = DoubleArray(levelCount) { (it * Q_STEP).pow(SPREAD_EXPONENT) }
 
     init {
-        val air = airDensity(altitudeMeters)
         times = Array(gradeCount) { j ->
             DoubleArray(levelCount) { i -> 1 / speed(i * Q_STEP * rider.cp, GRADE_MIN + j * GRADE_STEP, air, rider) }
         }
     }
 
     private fun row(grade: Double): Double = ((grade - GRADE_MIN) / GRADE_STEP).coerceIn(0.0, gradeCount - 1.0)
+
+    /** Tempo in m/s mit [watts], genau gerechnet und ohne die Grenzen der Tafel. */
+    fun speed(watts: Double, grade: Double): Double = speed(watts, grade, air, rider)
 
     /** Nächstgelegene Steigungsstufe. */
     fun nearestRow(grade: Double): Int = (row(grade) + 0.5).toInt()
@@ -46,6 +65,45 @@ class SpeedTable(rider: Rider, altitudeMeters: Double = DEFAULT_ALTITUDE) {
         val a = times[j]
         val b = times[j + 1]
         return (1 - w) * (a[i] * (1 - u) + a[i + 1] * u) + w * (b[i] * (1 - u) + b[i + 1] * u)
+    }
+
+    /**
+     * Fährt [meters] weit mit gleicher Leistung, ab dem Tempo in [motion]: Wer schnell in den Berg
+     * fährt, ist die ersten Meter schneller, als Leistung und Steigung hergeben.
+     *
+     * Antrieb minus Widerstand ändert die Bewegungsenergie. Ein Schritt ändert sie um höchstens ein
+     * Viertel und ist nie länger als die Strecke, auf der sich der Unterschied zum Endtempo auf ein
+     * Drittel verringert. Über das Endtempo der Tafel geht es nicht hinaus.
+     *
+     * @return Sekunden; das Tempo am Ende steht in [motion].
+     */
+    fun roll(motion: Motion, q: Double, grade: Double, meters: Double): Double {
+        val end = 1 / secondsPerMeter(q, grade)
+        val power = DRIVETRAIN * q * rider.cp
+        val drag = 0.5 * air * rider.cda
+        // Hangabtrieb und Rollwiderstand.
+        val force = rider.mass * GRAVITY * (rider.crr + grade)
+        var v = max(motion.speed, 1.0)
+        var rest = meters
+        var seconds = 0.0
+        while (rest > 0) {
+            if (abs(v - end) < 0.01 * end) {
+                v = end
+                seconds += rest / end
+                break
+            }
+            // Änderung von v² je Meter und die Strecke, auf der sie abklingt.
+            val slope = 2 / rider.mass * (power / v - force - drag * v * v)
+            val reach = rider.mass / (power / (v * v * v) + 2 * drag)
+            val step = min(min(rest, reach), 0.25 * v * v / max(abs(slope), 1e-9))
+            val next = sqrt(v * v + slope * reach * (1 - exp(-step / reach)))
+            val after = if (v > end) max(next, end) else min(next, end)
+            seconds += 2 * step / (v + after)
+            v = after
+            rest -= step
+        }
+        motion.speed = v
+        return seconds
     }
 
     /**

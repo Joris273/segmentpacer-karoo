@@ -12,6 +12,8 @@
     <color name="status_red">#B71C1C</color>
     <color name="status_yellow">#E65100</color>
     <color name="status_gray">#37474F</color>
+    <!-- Bergfeld am Berg. Blau bewertet nichts, anders als Grün, Orange und Rot. -->
+    <color name="climb_blue">#0D47A1</color>
 
     <!--
       Hintergrundfarben fuer InRideAlert. WICHTIG: backgroundColor und textColor sind im

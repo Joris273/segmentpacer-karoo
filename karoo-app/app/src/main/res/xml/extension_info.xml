@@ -28,6 +28,11 @@
         displayName="@string/data_type_wprime_name"
         description="@string/data_type_wprime_desc"
         graphical="true" />
+    <DataType
+        typeId="custom_climb_time"
+        displayName="@string/data_type_climb_time_name"
+        description="@string/data_type_climb_time_desc"
+        graphical="true" />
 
     <!--
       Erlauben, das Pacing-Ziel im Fahrbetrieb zu überspringen, ohne die Settings-Activity

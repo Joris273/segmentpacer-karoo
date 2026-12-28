@@ -1,6 +1,8 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.ClimbView
 import io.hammerhead.rollingpower.live.Course
+import io.hammerhead.rollingpower.live.FreeClimb
 import io.hammerhead.rollingpower.live.FuelSupply
 import io.hammerhead.rollingpower.live.LiveCoach
 import io.hammerhead.rollingpower.live.LiveEvent
@@ -78,7 +80,9 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
         val rider: Rider? = null,
         val supply: FuelSupply? = null,
         /** Höhenprofil der geladenen Route. */
-        val course: Course? = null
+        val course: Course? = null,
+        /** Anstieg, den der Karoo gerade selbst erkennt. Er zählt nur ohne Höhenprofil. */
+        val freeClimb: FreeClimb? = null
     )
 
     /** Vollständiges Ergebnis eines Ticks für Broadcasts, Views, Logs und Trace. */
@@ -125,7 +129,9 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
         val resume: RideResume.Decision,
         val dueAlert: AlertEvent?,
         /** Ergebnis der Live-Rechnung, `null` mit festem Plan. */
-        val live: LiveOutput? = null
+        val live: LiveOutput? = null,
+        /** Inhalt des Bergfelds, in jedem Modus. */
+        val climb: ClimbView? = null
     )
 
     private class PendingRepeat(val alert: AlertEvent, val dueAtMillis: Long)
@@ -137,6 +143,9 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
     val windowClock = WindowClock()
     val distanceBridge = DistanceBridge()
     val routeProgress = RouteProgressTracker()
+
+    /** Position auf der Route fürs Bergfeld, wenn der feste Plan selbst nach Tacho-Distanz läuft. */
+    private val climbProgress = RouteProgressTracker()
     val segmentResolver = SegmentResolver()
     val colorMachine = ColorStateMachine()
     val rideTime = RideTimeSource()
@@ -228,6 +237,7 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
         lastBufferSampleAt = 0L
         distanceBridge.reset()
         routeProgress.reset()
+        climbProgress.reset()
         colorMachine.reset()
         rideTime.reset()
         hydrationTimer.reset()
@@ -294,13 +304,14 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
             speed = input.speedMetersPerSecond,
             watts = livePower.latestValue(now)
         )
-        val progress = routeProgress.update(
-            nav = input.nav,
-            rideDistanceMeters = input.rideDistanceMeters,
-            // Die Live-Rechnung hängt am Streckenprofil und braucht deshalb immer den Routen-km.
-            preferRoute = automatic || settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE,
-            bridgedMeters = bridgedMeters
-        )
+        // Die Live-Rechnung hängt am Streckenprofil und braucht deshalb immer den Routen-km.
+        val byRoute = automatic || settings.distanceBasis == DistanceBasis.ROUTE_DISTANCE
+        val progress = routeProgress.update(input.nav, input.rideDistanceMeters, preferRoute = byRoute, bridgedMeters)
+        val onCourse = if (byRoute) {
+            progress
+        } else {
+            climbProgress.update(input.nav, input.rideDistanceMeters, preferRoute = true, bridgedMeters)
+        }
         lastProgressKm = progress.km
         if (progress.reanchored || progress.routeChanged) {
             segmentResolver.reanchor()
@@ -348,9 +359,10 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
         val powerMissing = rideRecording && livePower.isMissing(now)
         val smoothed3sMissing = rideRecording && smoothed3sPower.isMissing(now)
 
-        // 4a) Live-Rechnung. Mit festem Plan läuft nur die Reserve mit, damit sie nach einem Wechsel
-        // des Modus unterwegs stimmt.
-        val liveOutput = if (undecided) null else tickLive(input, progress, automatic).takeIf { automatic }
+        // 4a) Live-Rechnung. Mit festem Plan laufen nur Reserve und Ankunft mit, damit sie nach einem
+        // Wechsel des Modus unterwegs stimmen, und das Bergfeld.
+        val liveTick = if (undecided) null else tickLive(input, onCourse, activeSegment, automatic)
+        val liveOutput = liveTick.takeIf { automatic }
         val targetWatts = if (automatic) liveOutput?.targetWatts else activeSegment?.targetWatts
 
         // 4b) W′-Bilanz für feste Pläne. Zielfeld und W′-Feld müssen dieselbe Reserve meinen.
@@ -467,7 +479,8 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
             bridgingDistance = distanceBridge.active,
             resume = resumeDecision,
             dueAlert = dueAlert,
-            live = liveOutput
+            live = liveOutput,
+            climb = liveTick?.climb
         )
     }
 
@@ -520,7 +533,12 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
     // Live-Rechnung
     // ------------------------------------------------------------------
 
-    private fun tickLive(input: TickInput, progress: ProgressResult, automatic: Boolean): LiveOutput {
+    private fun tickLive(
+        input: TickInput,
+        progress: ProgressResult,
+        segment: PacingSegment?,
+        automatic: Boolean
+    ): LiveOutput {
         val now = input.nowMillis
         val seconds = if (lastLiveTickMillis == 0L) 0.0 else (now - lastLiveTickMillis) / 1000.0
         lastLiveTickMillis = if (input.rideActive) now else 0L
@@ -533,18 +551,23 @@ class PacingEngine(worker: (() -> Unit) -> Unit = { it() }) {
                 paused = input.ridePaused,
                 watts = measuredPower(now),
                 rider = input.rider,
-                supply = input.supply.takeIf { automatic },
+                supply = input.supply,
                 style = when (input.mode) {
                     PacingMode.TIME_TRIAL -> LiveStyle.TIME_TRIAL
                     PacingMode.RACE -> LiveStyle.RACE
                     PacingMode.AUTO, PacingMode.PLAN -> null
                 },
-                course = input.course.takeIf { automatic && onRoute },
+                course = input.course.takeIf { onRoute },
                 meters = when (progress.source) {
                     ProgressSource.RIDE -> null
                     else -> progress.km * 1000
                 }.takeIf { onRoute },
-                speed = input.speedMetersPerSecond
+                speed = input.speedMetersPerSecond,
+                anchored = progress.source != ProgressSource.ROUTE_PENDING,
+                offRoute = progress.offRoute || progress.uncertain,
+                pacing = automatic,
+                planWatts = segment?.targetWatts?.toDouble(),
+                freeClimb = input.freeClimb
             )
         )
         liveSection = out.section.takeIf { automatic }

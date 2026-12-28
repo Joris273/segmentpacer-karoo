@@ -51,11 +51,33 @@ hätten es getan. Das AAR liegt im Gradle-Cache unter
   off-route), kommt aber erst, wenn der Karoo eine Rückführung berechnet hat. Das kann eine Minute
   dauern. Die Restdistanz enthält dann den Weg zurück, und der kann mehrere Kilometer lang sein,
   obwohl man nur 250 m neben der Route parallel fährt.
+- **Wer umdreht oder abbiegt,** bekommt zuerst 10 bis 15 Sekunden lang Restdistanz 0 ohne
+  `rejoinDistance`. Das sieht aus wie das Ziel, der Rückweg kommt erst danach.
 - **Nach der Rückkehr auf die Route** kommt sofort wieder ein echter Wert, aber erst innerhalb von
-  rund zehn Metern um die Route.
+  rund zehn Metern um die Route. Nach dem Wenden dauerte es rund 10 Sekunden, beim Losfahren an der
+  Startlinie 15 bis 30 Sekunden oder 70 bis 160 m.
+- **Das Ziel gilt schon 30 bis 45 m vor dem Ende der Route als erreicht.** Die Restdistanz springt dort auf 0,
+  danach kommt kein neuer Wert, auch wenn man auf derselben Route weiterfährt. Die Anstiegswerte bleiben noch
+  zehn Sekunden stehen und melden dann `Idle`. Erst neu geladen gilt die Route wieder.
+- **Nach einem Neustart des Geräts** meldet die Navigation zuerst `Idle`. Die Route kam 17 s später, zunächst
+  mit Restdistanz 0. Echte Werte, auch für den Anstieg, gab es nach weiteren 7 s.
 
 Der `RouteProgressTracker` fängt das ab. `app/src/test/resources/karoo_umleitung_tunnel.csv` enthält eine
 echte Aufzeichnung davon, `KarooAufzeichnungTest` spielt sie ab.
+
+## Anstiege
+- **`DISTANCE_TO_TOP` und `ELEVATION_TO_TOP` kommen auch ohne Route.** Der Karoo erkennt den Anstieg selbst,
+  gesehen nach 60 m, und schätzt, wohin es weitergeht. Mit Route kommen sie am Fuß oder bis zu 100 m danach.
+  Strecke und Höhe wichen am Gerät um höchstens 15 m und 1 % von der eigenen Rechnung ab.
+- **Ohne Route ist die Kuppe nur geschätzt.** Der Karoo nahm am Gerät an, dass es noch 1161 m hinaufgeht, und
+  korrigierte sich erst 25 m hinter der wirklichen Kuppe.
+- **Zwischen den Anstiegen melden beide `NotAvailable`,** nicht `Idle` und nicht null. Das kommt 1 bis 2 s nach
+  der Kuppe, eine eigene Altersgrenze für den letzten Wert ist nicht nötig.
+- **`CLIMB`** liefert dasselbe in einem Punkt, dazu Strecke und Höhe ab dem Fuß. **`CLIMB_NUMBER`** enthält ohne
+  Route nur die laufende Nummer, mit Route auch die Zahl aller Anstiege.
+- **Die Liste `climbs` in `NavigatingRoute` war leer.** Die App sucht die Anstiege deshalb selbst im Höhenprofil.
+- **Felder aus Apps gehen auch in der Steigungsanzeige** (Karoo-Profil → Climber → „Climber-Schublade
+  konfigurieren“). Sie sind dort so groß wie ein halbes Feld, `viewSize=(238,126)`.
 
 ## Datenfelder
 - **DataPoints eines Extension-DataType dürfen nur `DataType.Field.SINGLE` enthalten.** Mit weiteren
@@ -106,6 +128,8 @@ echte Aufzeichnung davon, `KarooAufzeichnungTest` spielt sie ab.
 - **Es gibt keinen App-Drawer für sideloadete Apps.** Erreichbar sind sie über Einstellungen → Apps
   oder über ein Datenfeld. Der Screen „Erweiterungen“ ist der Store-Katalog von Hammerhead.
 - **Der ▶-Knopf auf dem Startbildschirm startet sofort eine Aufzeichnung.**
+- **Audio-Warnungen sind eine Einstellung des Karoo-Profils.** Beim Öffnen der Fahrtseite setzt der Karoo den
+  Schalter auf „An am Beginn der Fahrt“ zurück. Zum stillen Testen ihn im Profil auf „Aus“ stellen.
 
 ## Ohne Rad testen
 Der Karoo nutzt den normalen Android-Provider `gps`. Eine Test-App mit Mock-Location-Recht

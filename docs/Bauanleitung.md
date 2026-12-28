@@ -31,7 +31,7 @@ docs\             Anleitung, Rechengrundlagen, diese Bauanleitung, Prüfbericht,
 cd karoo-app
 copy local.properties.example local.properties   # einmalig pro Rechner, Pfade anpassen
 .\gradlew.bat testDebugUnitTest                   # Unit-Tests
-.\gradlew.bat assembleRelease                     # -> app\build\outputs\apk\release\SegmentPacer-2.0.apk
+.\gradlew.bat assembleRelease                     # -> app\build\outputs\apk\release\SegmentPacer-2.1.apk
 ```
 
 **Signatur:** Der Schlüssel liegt nicht im Repository. `local.properties` (per `.gitignore`
@@ -46,7 +46,7 @@ gehen die Pläne auf dem Gerät verloren.
 
 > Die offiziellen Releases sind mit diesem Zertifikat signiert (SHA-256):
 > `19a53eec01d1f5fb27f8ce9fbd0d4c6d7a4b60c794165ae4295edb2491cfa245`
-> Prüfen lässt es sich mit `apksigner verify --print-certs SegmentPacer-2.0.apk`.
+> Prüfen lässt es sich mit `apksigner verify --print-certs SegmentPacer-2.1.apk`.
 > Für den Maintainer: Der Schlüssel ist unersetzlich. Ohne ihn gibt es keine Updates für
 > installierte Apps, deshalb immer eine zweite Sicherung aufbewahren.
 
@@ -58,7 +58,10 @@ geprüfte Code unverändert bleibt. Wer die Kennung ändert, muss sie auch an di
 verlieren die Datenseiten des Karoo die Felder.
 
 **Versionen:** `versionCode` und `versionName` stehen in `karoo-app\app\build.gradle.kts`. Jedes Update
-braucht einen höheren `versionCode`.
+braucht einen höheren `versionCode`. App und Planer haben getrennte Nummern. Welche App der Planer mindestens
+braucht, steht in `windows-planer\karoo_plan_tool\geraete.py` (`EMPFOHLENE_APP_VERSION`).
+Nach einer neuen `versionName` immer mit `.\gradlew.bat clean assembleRelease` bauen. Ohne `clean` übersetzt
+Gradle nicht jede Datei neu, und im Fahrtprotokoll steht beim Start der App weiter die alte Nummer.
 
 ### Bekannte Fallen beim Bauen (Windows)
 - **Gradle sperrt `app\build`** (`AccessDeniedException`). Abhilfe: `.\gradlew.bat --stop`,
@@ -75,7 +78,7 @@ braucht einen höheren `versionCode`.
 
 ```powershell
 $adb = "$env:USERPROFILE\Android\sdk\platform-tools\adb.exe"   # adb liegt hier nicht im PATH
-& $adb install -r karoo-app\app\build\outputs\apk\release\SegmentPacer-2.0.apk
+& $adb install -r karoo-app\app\build\outputs\apk\release\SegmentPacer-2.1.apk
 & $adb shell dumpsys package de.segmentpacer.karoo | findstr versionName
 & $adb shell tail -n 20 /sdcard/Android/data/de.segmentpacer.karoo/files/logs/pacing.log
 & $adb logcat -d -b crash
@@ -153,7 +156,10 @@ Tick-Thread, der im Sekundentakt läuft. Diese Regel beim Ändern unbedingt einh
 | `live\Course.kt` | Streckenprofil: Höhen einlesen und glätten, Anstiege finden, Bergzeitfahren erkennen |
 | `live\PaceSolver.kt`, `SpeedTable.kt` | Höchste Leistung suchen, mit der die Reserve reicht; Tempo aus Leistung und Steigung |
 | `live\EnergyModel.kt` | Reserve mit Sauerstoff-Nachlauf, zweiphasiger Erholung, Höhe und Ermüdung |
-| `live\ArrivalEstimator.kt` | Zeit bis ins Ziel aus Profil und eigenem Tempo |
+| `live\ArrivalEstimator.kt` | Zeit bis ins Ziel und bis zum nächsten Berg aus Profil und eigenem Tempo |
+| `live\ClimbTimer.kt` | Zeit bis oben, was ein Berg für den nächsten lehrt, und die ruhige Zahl |
+| `live\GradeShare.kt` | Wie sich die Leistung am Berg nach der Steigung verteilt |
+| `live\ClimbGuide.kt` | Bergfeld: welcher Anstieg gilt, was gezählt wird, auch ohne Route und mit festem Plan |
 | `live\RecentPower.kt` | Ruhiger Schnitt für die Farbe, beginnt nach einem deutlichen Wechsel neu |
 | `live\FuelPlanner.kt`, `FuelCheck.kt` | Wann getrunken und gegessen wird; ob der Vorrat reicht |
 | `alerts\LiveTexts.kt` | Alle Texte der Live-Rechnung für Felder, Meldungen und Menüs |
@@ -206,3 +212,9 @@ Die rechnenden Klassen unter `pacing\` und `live\` sind frei von Android-Code un
   - Trinken und Gels nach laufendem Verbrauch und mitgeführtem Vorrat.
   - Eigene Menüs für Profil und Verpflegung, dieselbe Seite im Planer. Feste Pläne sind ein Modus.
   - Unabhängige Nachrechnung in Python als Quelle der Testwerte.
+- **SegmentPacer 2.1 (Dezember 2026):**
+  - Neues Feld „Climb Time“ (`custom_climb_time`): Zeit bis oben, sonst bis zum nächsten Berg oder ins Ziel. Auch
+    ohne Route und mit festem Plan.
+  - Zeit bis ins Ziel stimmt jetzt auch nach einem Start aus dem Stand.
+  - Einfahren, Umleitungen und ein neues Profil unterwegs bringen Zeiten und Vorgabe nicht mehr durcheinander.
+  - Der Planer bleibt bei 2.0.

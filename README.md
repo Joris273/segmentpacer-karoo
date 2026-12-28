@@ -2,11 +2,11 @@
 
 **Live-Pacing und Verpflegung für den Hammerhead Karoo.** Aus dem Höhenprofil deiner Route und deinen
 Leistungswerten rechnet die App laufend aus, wie viel Watt du bis zur Kuppe oder bis ins Ziel fahren kannst.
-Sie zeigt deine W′-Reserve und meldet nach deinem Verbrauch, wann du trinken und ein Gel nehmen solltest.
-Dazu gibt es einen PC-Planer für Windows.
+Sie zeigt deine W′-Reserve und die Zeit bis oben und meldet nach deinem Verbrauch, wann du trinken und ein
+Gel nehmen solltest. Dazu gibt es einen PC-Planer für Windows.
 
 <p>
-  <img src="docs/screenshots/datenseite.png" width="240" alt="Datenseite mit Wattvorgabe und W′ Reserve im Zeitfahren">
+  <img src="docs/screenshots/datenseite.png" width="240" alt="Datenseite im Zeitfahren: Zeit bis oben, Wattvorgabe und W′ Reserve">
   <img src="docs/screenshots/verpflegung.png" width="240" alt="Meldung: Koffein-Gel, dazu die Leistung, die allein bis ins Ziel geht">
   <img src="docs/screenshots/hauptmenue.png" width="240" alt="Hauptmenü mit geladener Strecke, Profil und Verpflegung">
 </p>
@@ -15,9 +15,10 @@ Dazu gibt es einen PC-Planer für Windows.
 > elevation profile of the loaded route and continuously computes the power you can sustain, based on your
 > critical power, W′ and weight. For uphill time trials it shows a **target that empties your reserve exactly at
 > the finish**. For road races it shows a **ceiling** for each climb and for going solo to the finish. The model
-> covers two-phase W′ recovery, altitude and fatigue. **Drink and gel alerts** follow your actual energy use
-> instead of a fixed interval. Fixed plans with target watts per segment still work, and a Windows tool edits
-> your profile, fuelling and plans.
+> covers two-phase W′ recovery, altitude and fatigue. A **climb time** field shows the minutes left to the top,
+> or to the next climb. **Drink and gel alerts** follow your actual energy use instead of a fixed interval.
+> Fixed plans with target watts per segment still work, and a Windows tool edits your profile, fuelling and
+> plans.
 > **The app UI is German only.** Download the APK from the
 > [latest release](https://github.com/Joris273/segmentpacer-karoo/releases/latest).
 > Tested on Karoo 3. Not affiliated with Hammerhead/SRAM.
@@ -33,6 +34,8 @@ Dazu gibt es einen PC-Planer für Windows.
   sie an, was dort geht.
 - **W′ Reserve:** verbleibende Kraft über der Schwelle in Prozent, mit Höhe über dem Meer, Ermüdung und
   zweiphasiger Erholung. Formeln, Quellen und Grenzen: [docs/Rechengrundlagen.md](docs/Rechengrundlagen.md).
+- **Zeit bis oben:** Das Feld „Climb Time“ rechnet mit deiner Leistung, deinem Gewicht und den Steigungen, die
+  noch kommen. Zwischen den Bergen zeigt es die Zeit bis zum nächsten. Es geht auch ohne geladene Route.
 - **Trinken und Gels:** Du trägst ein, was du dabei hast. Wann etwas dran ist, folgt aus deinem laufenden
   Verbrauch, der Dauer der Fahrt und der Strecke. Koffein kommt spät, in schnellen Abfahrten kommt nichts.
 - **Fester Plan:** Zielwatt je Abschnitt mit eigenen Trink- und Gel-Erinnerungen, wie in Version 1.
@@ -47,11 +50,11 @@ Die neueste APK findest du unter **[Releases](https://github.com/Joris273/segmen
 
 - **Karoo 3, per Handy:** Drücke lange auf diesen Link, wähle „Teilen“ und dann
   „Hammerhead Companion App“, danach am Karoo auf „Installieren“ tippen:
-  `https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-2.0.apk`
-- **Per PC (Karoo 2/3):** USB-Debugging einschalten, dann `adb install -r SegmentPacer-2.0.apk`.
+  `https://github.com/Joris273/segmentpacer-karoo/releases/latest/download/SegmentPacer-2.1.apk`
+- **Per PC (Karoo 2/3):** USB-Debugging einschalten, dann `adb install -r SegmentPacer-2.1.apk`.
 
-Danach legst du die Felder „Target Power“ und „W′ Reserve“ auf eine Datenseite, trägst im Profil CP, W′ und
-Gewicht ein und lädst eine Route. Die ausführliche Anleitung steht in
+Danach legst du die Felder „Target Power“, „W′ Reserve“ und „Climb Time“ auf eine Datenseite, trägst im Profil
+CP, W′ und Gewicht ein und lädst eine Route. Die ausführliche Anleitung steht in
 **[docs/Anleitung.md](docs/Anleitung.md)**.
 
 ## Entwicklung

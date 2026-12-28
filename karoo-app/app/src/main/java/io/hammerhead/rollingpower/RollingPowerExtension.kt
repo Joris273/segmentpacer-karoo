@@ -32,7 +32,9 @@ import io.hammerhead.rollingpower.alerts.AlertFactory
 import io.hammerhead.rollingpower.alerts.LiveTexts
 import io.hammerhead.rollingpower.data.DiagnosticsLog
 import io.hammerhead.rollingpower.data.SettingsManager
+import io.hammerhead.rollingpower.live.ClimbView
 import io.hammerhead.rollingpower.live.Course
+import io.hammerhead.rollingpower.live.FreeClimb
 import io.hammerhead.rollingpower.live.FuelSupply
 import io.hammerhead.rollingpower.live.LiveEvent
 import io.hammerhead.rollingpower.live.LiveOutput
@@ -109,11 +111,8 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val epoch: Long
     )
 
-    /**
-     * Audit H4: Roh-Schnappschuss für die On-Demand-Formatierung in `startView`, damit auf
-     * ausgeblendeten Datenseiten keine Strings formatiert werden und der Binder-Thread keine
-     * Tick-Thread-Objekte liest.
-     */
+    // Schnappschüsse für die gezeichneten Felder, siehe [DrawnDataType].
+
     private data class TargetRenderSnapshot(
         val color: TargetStatusColor,
         val segment: PacingSegment?,
@@ -138,6 +137,8 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val automatic: Boolean
     )
 
+    private data class ClimbRenderSnapshot(val climb: ClimbView, val diagnosticsActive: Boolean)
+
     /** Höhenprofil der Route, wie der Karoo es liefert. */
     private data class RouteProfile(val meters: Double, val elevation: String)
 
@@ -160,6 +161,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         const val SEGMENT_POWER_TYPE_ID = "custom_segment_power"
         const val TARGET_POWER_TYPE_ID = "custom_target_power"
         const val WPRIME_TYPE_ID = "custom_wprime"
+        const val CLIMB_TIME_TYPE_ID = "custom_climb_time"
 
         const val ACTION_SEGMENT_NEXT = "segment_next"
         const val ACTION_SEGMENT_PREVIOUS = "segment_previous"
@@ -289,21 +291,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     private var lastSnapshotSkipOffset: Int = 0
     private var lastSnapshotPaused: Boolean = false
 
-    @Volatile private var lastTargetRenderSnapshot: TargetRenderSnapshot? = null
-    @Volatile private var lastWPrimeRenderSnapshot: WPrimeRenderSnapshot? = null
-
     private val rollingField = NumericField(ROLLING_POWER_TYPE_ID)
     private val segmentPowerField = NumericField(SEGMENT_POWER_TYPE_ID)
     private val targetField = NumericField(TARGET_POWER_TYPE_ID)
-
-    /** Audit H1: Eigener Render-Slot (Config, Diff, 900-ms-Sperre) pro Emitter. */
-    private val targetViewCoordinator = viewCoordinator()
-    private val wPrimeViewCoordinator = viewCoordinator()
-
-    private fun viewCoordinator() = ViewRenderCoordinator<ViewEmitter, ViewConfig>(
-        supportsInfo = { it.viewSize.second >= TargetViewLayout.MIN_HEIGHT_FOR_INFO },
-        resetSdkLock = ::resetSdkViewLock
-    )
 
     /**
      * Zeitstempel, mit dem das SDK zu schnelle Kachel-Updates verwirft. Er läuft auf der Wanduhr;
@@ -342,6 +332,10 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     @Volatile private var totalTimeSample: StreamSample? = null
     @Volatile private var distanceSample: DistanceSample? = null
     @Volatile private var speedSample: StreamSample? = null
+
+    // Der Karoo erkennt Anstiege auch ohne Route, siehe [karooClimb].
+    @Volatile private var topDistanceSample: StreamSample? = null
+    @Volatile private var topElevationSample: StreamSample? = null
 
     @Volatile private var cachedAthlete: AthleteSettings = AthleteSettings()
     @Volatile private var cachedSettings: AppSettings = AppSettings()
@@ -429,10 +423,12 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     private val segmentPowerDataType = SegmentPowerDataType()
     private val targetPowerDataType = TargetPowerDataType()
     private val wPrimeDataType = WPrimeDataType()
+    private val climbTimeDataType = ClimbTimeDataType()
+    private val drawnTypes = listOf(targetPowerDataType, wPrimeDataType, climbTimeDataType)
 
     // D8: einmalig statt bei jedem getTypes()-Aufruf neu allokieren.
     override val types: List<DataTypeImpl> by lazy {
-        listOf(rollingPowerDataType, segmentPowerDataType, targetPowerDataType, wPrimeDataType)
+        listOf(rollingPowerDataType, segmentPowerDataType) + drawnTypes
     }
 
     override fun onCreate() {
@@ -497,8 +493,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         rollingField.clear()
         segmentPowerField.clear()
         targetField.clear()
-        targetViewCoordinator.clearAll()
-        wPrimeViewCoordinator.clearAll()
+        drawnTypes.forEach { it.clear() }
         traceLog?.close()
         tickDispatcher.close()
         tickExecutor.shutdown()
@@ -631,6 +626,20 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                     toSample(event.state, DataType.Field.DISTANCE_TO_DESTINATION).value
                         ?.takeIf { it >= 0.0 }
             }
+        }
+
+        consumerIds += karooSystem.addConsumer<OnStreamState>(
+            OnStreamState.StartStreaming(DataType.Type.DISTANCE_TO_TOP),
+            onError = { error -> Timber.e("Strecke-bis-oben-Stream-Fehler: %s", error) }
+        ) { event ->
+            guarded("DISTANCE_TO_TOP") { topDistanceSample = toSample(event.state, DataType.Field.DISTANCE_TO_TOP) }
+        }
+
+        consumerIds += karooSystem.addConsumer<OnStreamState>(
+            OnStreamState.StartStreaming(DataType.Type.ELEVATION_TO_TOP),
+            onError = { error -> Timber.e("Höhe-bis-oben-Stream-Fehler: %s", error) }
+        ) { event ->
+            guarded("ELEVATION_TO_TOP") { topElevationSample = toSample(event.state, DataType.Field.ELEVATION_TO_TOP) }
         }
 
         consumerIds += karooSystem.addConsumer<UserProfile>(
@@ -774,6 +783,13 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         return builtCourse?.takeIf { it.first == wanted }?.second
     }
 
+    /** Anstieg, auf dem der Karoo gerade fährt. Er kennt auch ohne Route, wie weit es noch hinaufgeht. */
+    private fun karooClimb(): FreeClimb? {
+        val meters = topDistanceSample?.value?.takeIf { it > 0 } ?: return null
+        val gain = topElevationSample?.value?.takeIf { it > 0 } ?: return null
+        return FreeClimb(meters, gain)
+    }
+
     /** Wert eines Streams, der zu einer Fahrt gehört — `null`, wenn gerade keine läuft. */
     private fun rideSample(state: StreamState, field: String): StreamSample? {
         if (!isRideActive) return null
@@ -857,15 +873,14 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         rollingField.reset()
         segmentPowerField.reset()
         targetField.reset()
-        lastTargetRenderSnapshot = null
-        lastWPrimeRenderSnapshot = null
+        drawnTypes.forEach { it.reset() }
         currentDistanceMeters = 0.0
         distanceReceived = false
-        targetViewCoordinator.clearCachedState()
-        wPrimeViewCoordinator.clearCachedState()
         powerSample = null
         smoothed3sSample = null
         speedSample = null
+        topDistanceSample = null
+        topElevationSample = null
         clearRideSamples()
         liveStatus = null
     }
@@ -903,8 +918,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             !rollingField.isEmpty ||
             !segmentPowerField.isEmpty ||
             !targetField.isEmpty ||
-            !targetViewCoordinator.isEmpty ||
-            !wPrimeViewCoordinator.isEmpty
+            drawnTypes.any { it.isVisible }
 
     private fun requestTick() {
         wakeSignal.trySend(Unit)
@@ -963,13 +977,14 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             mode = mode,
             rider = athlete.liveRider(karooWeightKg, indoorProfile),
             supply = cachedSupply,
-            course = if (automatic) currentCourse() else null
+            course = currentCourse(),
+            freeClimb = karooClimb()
         )
         val out = engine.tick(input)
         persistRide(input, out)
 
         // 2) Diagnose-Logs (Übergänge & 10-s-Route-Stand)
-        logRouteDiagnostics(now, out.progress, out.wPrimePercent, out.live)
+        logRouteDiagnostics(now, out, input.freeClimb)
         if (out.progress.endReportRejected != lastEndReportRejected) {
             lastEndReportRejected = out.progress.endReportRejected
             if (out.progress.endReportRejected) {
@@ -1046,46 +1061,45 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             live = out.live
         )
 
-        // 6) Views — String-Formatierung nur, wenn mindestens eine Kachel sichtbar ist.
+        // 6) Gezeichnete Felder
         val diagActive = diagnosticsEnabled
-        val targetSnap = TargetRenderSnapshot(
-            color = out.color,
-            segment = out.activeSegment,
-            actualPower = out.referencePower,
-            progress = out.progress,
-            settings = settings,
-            skipOffset = out.skipOffset,
-            sensorOnline = out.sensorOnline,
-            openReminder = out.openReminder,
-            diagnosticsActive = diagActive,
-            live = out.live,
-            automatic = automatic
+        targetPowerDataType.publish(
+            TargetRenderSnapshot(
+                color = out.color,
+                segment = out.activeSegment,
+                actualPower = out.referencePower,
+                progress = out.progress,
+                settings = settings,
+                skipOffset = out.skipOffset,
+                sensorOnline = out.sensorOnline,
+                openReminder = out.openReminder,
+                diagnosticsActive = diagActive,
+                live = out.live,
+                automatic = automatic
+            ),
+            now
         )
-        lastTargetRenderSnapshot = targetSnap
-        if (!targetViewCoordinator.isEmpty) {
-            renderTargetView(buildViewState(targetSnap), now)
-        }
-
-        val wPrimeSnap = WPrimeRenderSnapshot(
-            percent = out.wPrimePercent,
-            inputWatts = out.wPrimeInputWatts,
-            signalMissing = out.wPrimeSignalMissing,
-            diagnosticsActive = diagActive,
-            live = out.live,
-            automatic = automatic
+        wPrimeDataType.publish(
+            WPrimeRenderSnapshot(
+                percent = out.wPrimePercent,
+                inputWatts = out.wPrimeInputWatts,
+                signalMissing = out.wPrimeSignalMissing,
+                diagnosticsActive = diagActive,
+                live = out.live,
+                automatic = automatic
+            ),
+            now
         )
-        lastWPrimeRenderSnapshot = wPrimeSnap
-        if (!wPrimeViewCoordinator.isEmpty) {
-            renderWPrimeView(buildWPrimeViewState(wPrimeSnap), now)
-        }
+        // Solange nach einem Neustart noch geprüft wird, ob es dieselbe Fahrt ist, bleibt der alte Stand stehen.
+        out.climb?.let { climbTimeDataType.publish(ClimbRenderSnapshot(it, diagActive), now) }
 
         // 7) Testmodus-Sekundenzeile
         if (diagActive) {
-            writeTraceLine(settings, out)
+            writeTraceLine(settings, out, input.freeClimb)
         }
     }
 
-    private fun writeTraceLine(settings: AppSettings, out: PacingEngine.TickOutput) {
+    private fun writeTraceLine(settings: AppSettings, out: PacingEngine.TickOutput, karooClimb: FreeClimb?) {
         val log = traceLog ?: return
         runCatching {
             val ride = when {
@@ -1131,7 +1145,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 depleting = out.wPrimeDepleting,
                 hydrationIndex = out.hydrationIndex,
                 nutritionFired = out.nutritionFired,
-                live = out.live
+                live = out.live,
+                climb = out.climb,
+                karooClimb = karooClimb
             )
             log.append("T", "Trace", trace.toLine())
         }
@@ -1318,12 +1334,9 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         )
     }
 
-    private fun logRouteDiagnostics(
-        now: Long,
-        progress: ProgressResult,
-        wPrimePercent: Double?,
-        live: LiveOutput?
-    ) {
+    private fun logRouteDiagnostics(now: Long, out: PacingEngine.TickOutput, karooClimb: FreeClimb?) {
+        val progress = out.progress
+        val live = out.live
         if (!rideActiveOnTick) {
             lastRouteLogMillis = 0L
             return
@@ -1339,7 +1352,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             progress.km,
             progress.source,
             progress.settled,
-            wPrimePercent?.takeIf { it.isFinite() }
+            out.wPrimePercent?.takeIf { it.isFinite() }
                 ?.let { String.format(Locale.GERMANY, "%.0f%%", it) } ?: "-"
         )
         if (live != null) {
@@ -1352,6 +1365,21 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
                 live.smoothedWatts?.let { "${it.roundToInt()}W" } ?: "-",
                 live.secondsLeft?.let { "${(it / 60).roundToInt()}min" } ?: "-",
                 live.fatigue
+            )
+        }
+        val climb = out.climb
+        if (climb?.seconds != null || karooClimb != null) {
+            Timber.i(
+                "Berg: %s %s noch=%.0fm/%.0fm zeigt=%s gerechnet=%.0fs erwartet=%.2f Eichung=%.2f Karoo=%s",
+                climb?.kind ?: "-",
+                climb?.number?.let { "$it/${climb.count}" } ?: "-",
+                climb?.meters ?: -1.0,
+                climb?.gain ?: -1.0,
+                climb?.seconds?.let { "${it}s" } ?: "-",
+                climb?.estimate ?: -1.0,
+                climb?.expected ?: -1.0,
+                climb?.pace ?: -1.0,
+                karooClimb?.let { String.format(Locale.GERMANY, "%.0fm/%.0fm", it.metersLeft, it.gainLeft) } ?: "-"
             )
         }
     }
@@ -1477,6 +1505,12 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         }
     }
 
+    private fun pausedText(): String? = when {
+        !isRidePaused -> null
+        isAutoPaused -> getString(R.string.field_auto_paused)
+        else -> getString(R.string.field_paused)
+    }
+
     /** Offene Erinnerung für die Unterzeile, z. B. „Gel + Trinken“. */
     private fun reminderText(reminder: PacingEngine.OpenReminder): String {
         val gel = when (reminder.gel) {
@@ -1560,12 +1594,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val actual = actualPower?.takeIf { it.isFinite() }?.roundToInt()
         val isRollingMetric = settings.referenceMetric == ReferenceMetric.ROLLING_POWER ||
             settings.referenceMetric == ReferenceMetric.SEGMENT_ROLLING
-        val status = when {
-            isRidePaused -> if (isAutoPaused) {
-                getString(R.string.field_auto_paused)
-            } else {
-                getString(R.string.field_paused)
-            }
+        val status = pausedText() ?: when {
             // Weicht einer Erinnerung: Beides zusammen passt nicht auf ein halbes Feld.
             actual == null && isRollingMetric && snap.sensorOnline ->
                 if (reminder == null) getString(R.string.field_collecting) else null
@@ -1599,7 +1628,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val status = when {
             // Im Ziel steht man meistens. Dann ist „Im Ziel“ die bessere Auskunft als „Auto-Pause“.
             live?.status == LiveOutput.Status.FINISHED -> null
-            isRidePaused -> getString(if (isAutoPaused) R.string.field_auto_paused else R.string.field_paused)
+            isRidePaused -> pausedText()
             isRideActive && !snap.sensorOnline && live?.targetWatts != null -> getString(R.string.field_no_sensor)
             else -> null
         }
@@ -1660,12 +1689,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         val rider = if (snap.automatic) athlete.liveRider(karooWeightKg, indoorProfile) else null
         val cp = rider?.cp?.roundToInt() ?: athlete.criticalPowerWatts
         val wPrimeJoule = rider?.wPrime?.roundToInt() ?: athlete.wPrimeJoule
-        val subText = when {
-            isRidePaused -> if (isAutoPaused) {
-                getString(R.string.field_auto_paused)
-            } else {
-                getString(R.string.field_paused)
-            }
+        val subText = pausedText() ?: when {
             snap.inputWatts == null -> getString(R.string.field_no_sensor)
             snap.live?.style == LiveStyle.RACE && isRideActive ->
                 (shownPercent / 100 * wPrimeJoule / ATTACK_JOULE).toInt().let {
@@ -1685,28 +1709,18 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     private fun formatKj(joule: Int): String =
         String.format(Locale.GERMANY, "%.1f", joule / 1000.0).removeSuffix(",0")
 
-    private fun renderWPrimeView(state: TargetViewState, now: Long) {
-        val fallbackHeader = getString(R.string.field_header_wprime)
-        wPrimeViewCoordinator.renderIfDue(state, now, System.currentTimeMillis()) { emitter, config, effective ->
-            val header = effective.headerText.ifEmpty { fallbackHeader }
-            runCatching {
-                emitter.updateView(buildRemoteViews(effective, config, headerText = header))
-                true
-            }.onFailure { Timber.w(it, "updateView (W′) fehlgeschlagen") }
-                .getOrDefault(false)
-        }
-    }
-
-    private fun renderTargetView(state: TargetViewState, now: Long) {
-        val fallbackHeader = getString(R.string.field_header_target)
-        targetViewCoordinator.renderIfDue(state, now, System.currentTimeMillis()) { emitter, config, effective ->
-            val header = effective.headerText.ifEmpty { fallbackHeader }
-            runCatching {
-                emitter.updateView(buildRemoteViews(effective, config, headerText = header))
-                true
-            }.onFailure { Timber.w(it, "updateView fehlgeschlagen") }
-                .getOrDefault(false)
-        }
+    private fun buildClimbViewState(snap: ClimbRenderSnapshot): TargetViewState {
+        val climb = snap.climb
+        val texts = LiveTexts(this, unitFormatter)
+        val header = texts.climbHeader(climb)
+        return TargetViewState(
+            backgroundColor = getColor(if (climb.kind == ClimbView.Kind.TO_TOP) R.color.climb_blue else R.color.status_gray),
+            bigText = texts.climbNumber(climb),
+            // Im Ziel steht man meistens, siehe Zielfeld.
+            subText = pausedText()?.takeIf { climb.kind != ClimbView.Kind.FINISHED } ?: texts.climbSubText(climb),
+            infoText = "",
+            headerText = if (snap.diagnosticsActive) "$header ●" else header
+        )
     }
 
     /**
@@ -1717,12 +1731,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
      *  - Schriftgrößen, Sichtbarkeiten und PendingIntent bei **jedem** Update mitgeben
      *    (Karoo baut RemoteViews bei jedem `updateView` komplett aus dem XML neu auf).
      */
-    private fun buildRemoteViews(
-        state: TargetViewState,
-        config: ViewConfig?,
-        clickable: Boolean = true,
-        headerText: String = state.headerText.ifEmpty { getString(R.string.field_header_target) }
-    ): RemoteViews {
+    private fun buildRemoteViews(state: TargetViewState, config: ViewConfig?, clickable: Boolean): RemoteViews {
         val size = TargetViewLayout.forSize(
             widthPx = config?.viewSize?.first ?: 0,
             heightPx = config?.viewSize?.second ?: 0,
@@ -1734,7 +1743,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         return RemoteViews(packageName, R.layout.view_target_power).apply {
             setInt(R.id.iv_background, "setColorFilter", state.backgroundColor)
 
-            setTextViewText(R.id.tv_header, headerText)
+            setTextViewText(R.id.tv_header, state.headerText)
             setTextViewTextSize(R.id.tv_header, TypedValue.COMPLEX_UNIT_PX, size.headerPx)
             if (clickable) {
                 settingsPendingIntent?.let { setOnClickPendingIntent(R.id.tv_header, it) }
@@ -1761,7 +1770,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     // Datentypen
     // ------------------------------------------------------------------
 
-    inner class RollingPowerDataType : DataTypeImpl(
+    private inner class RollingPowerDataType : DataTypeImpl(
         extension = EXTENSION_ID,
         typeId = ROLLING_POWER_TYPE_ID
     ) {
@@ -1773,7 +1782,7 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
     }
 
     /** Audit M5: Macht „Rolling ab Segmentbeginn“ direkt als eigenes Zahlenfeld sichtbar. */
-    inner class SegmentPowerDataType : DataTypeImpl(
+    private inner class SegmentPowerDataType : DataTypeImpl(
         extension = EXTENSION_ID,
         typeId = SEGMENT_POWER_TYPE_ID
     ) {
@@ -1784,48 +1793,89 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
         }
     }
 
-    inner class TargetPowerDataType : DataTypeImpl(
-        extension = EXTENSION_ID,
-        typeId = TARGET_POWER_TYPE_ID
-    ) {
-        override fun startStream(emitter: Emitter<StreamState>) = targetField.attach(emitter)
+    /**
+     * Ein selbst gezeichnetes Feld. Der Takt legt je Sekunde einen unveränderlichen Schnappschuss ab;
+     * Texte entstehen erst, wenn eine Kachel sichtbar ist (Audit H4). Öffnet der Karoo eine neue,
+     * liest auch der Binder-Thread nur diesen Schnappschuss.
+     */
+    private abstract inner class DrawnDataType<S : Any>(typeId: String, private val headerId: Int) :
+        DataTypeImpl(extension = EXTENSION_ID, typeId = typeId) {
+
+        /** Audit H1: Eigener Render-Slot (Config, Diff, 900-ms-Sperre) pro Emitter. */
+        private val coordinator = ViewRenderCoordinator<ViewEmitter, ViewConfig>(
+            supportsInfo = { it.viewSize.second >= TargetViewLayout.MIN_HEIGHT_FOR_INFO },
+            resetSdkLock = ::resetSdkViewLock
+        )
+
+        @Volatile private var latest: S? = null
+
+        val isVisible: Boolean get() = !coordinator.isEmpty
+
+        protected abstract fun build(snapshot: S): TargetViewState
+
+        /** Beispiel für die Feldauswahl des Karoo. */
+        protected abstract fun preview(): TargetViewState
+
+        fun publish(snapshot: S, now: Long) {
+            latest = snapshot
+            if (!isVisible) return
+            coordinator.renderIfDue(build(snapshot), now, System.currentTimeMillis()) { emitter, config, state ->
+                draw(emitter, config, state)
+            }
+        }
+
+        fun reset() {
+            latest = null
+            coordinator.clearCachedState()
+        }
+
+        fun clear() = coordinator.clearAll()
 
         override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
-            Timber.i(
-                "TargetView: viewSize=%s gridSize=%s textSize=%d preview=%b",
-                config.viewSize,
-                config.gridSize,
-                config.textSize,
-                config.preview
-            )
+            Timber.i("%s: viewSize=%s gridSize=%s preview=%b", typeId, config.viewSize, config.gridSize, config.preview)
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-
             if (config.preview) {
-                runCatching {
-                    emitter.updateView(buildRemoteViews(previewState(), config, clickable = false))
-                }.onFailure { Timber.w(it, "Preview-Render fehlgeschlagen") }
+                draw(emitter, config, preview(), clickable = false)
                 return
             }
 
-            val current = lastTargetRenderSnapshot?.let { buildViewState(it) }
-                ?: targetViewCoordinator.currentOr(initialState())
-            val rendered = runCatching {
-                emitter.updateView(buildRemoteViews(current, config))
-                true
-            }.onFailure { Timber.w(it, "Initiales Render fehlgeschlagen") }
-                .getOrDefault(false)
-            targetViewCoordinator.registerAfterInitialRender(
+            val current = latest?.let { build(it) } ?: coordinator.currentOr(waiting())
+            val drawn = draw(emitter, config, current)
+            coordinator.registerAfterInitialRender(
                 emitter = emitter,
                 config = config,
-                renderedState = if (rendered) current else null,
+                renderedState = if (drawn) current else null,
                 renderedAtMillis = clock.elapsedMillis(),
                 renderedWallMillis = System.currentTimeMillis()
             )
-            emitter.setCancellable { targetViewCoordinator.unregister(emitter) }
+            emitter.setCancellable { coordinator.unregister(emitter) }
             requestTick()
         }
 
-        private fun previewState(): TargetViewState = TargetViewState(
+        /** @return `false`, wenn der Karoo die Ansicht nicht angenommen hat. */
+        private fun draw(emitter: ViewEmitter, config: ViewConfig, state: TargetViewState, clickable: Boolean = true): Boolean =
+            runCatching { emitter.updateView(buildRemoteViews(state, config, clickable)) }
+                .onFailure { Timber.w(it, "%s: Zeichnen fehlgeschlagen", typeId) }
+                .isSuccess
+
+        /** Bis zum ersten Takt. */
+        private fun waiting() = TargetViewState(
+            backgroundColor = getColor(R.color.status_gray),
+            bigText = getString(R.string.field_no_value),
+            subText = getString(R.string.field_waiting),
+            infoText = "",
+            headerText = getString(headerId)
+        )
+    }
+
+    private inner class TargetPowerDataType :
+        DrawnDataType<TargetRenderSnapshot>(TARGET_POWER_TYPE_ID, R.string.field_header_target) {
+
+        override fun startStream(emitter: Emitter<StreamState>) = targetField.attach(emitter)
+
+        override fun build(snapshot: TargetRenderSnapshot) = buildViewState(snapshot)
+
+        override fun preview() = TargetViewState(
             backgroundColor = getColor(R.color.status_green),
             bigText = getString(R.string.field_watts_fmt, 220),
             subText = "",
@@ -1836,76 +1886,36 @@ class RollingPowerExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_N
             ),
             headerText = getString(R.string.field_header_target)
         )
-
-        private fun initialState(): TargetViewState = TargetViewState(
-            backgroundColor = getColor(R.color.status_gray),
-            bigText = getString(R.string.field_no_value),
-            subText = getString(R.string.field_waiting),
-            infoText = "",
-            headerText = getString(R.string.field_header_target)
-        )
     }
 
-    inner class WPrimeDataType : DataTypeImpl(
-        extension = EXTENSION_ID,
-        typeId = WPRIME_TYPE_ID
-    ) {
-        override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
-            Timber.i(
-                "WPrimeView: viewSize=%s gridSize=%s preview=%b",
-                config.viewSize,
-                config.gridSize,
-                config.preview
-            )
-            emitter.onNext(UpdateGraphicConfig(showHeader = false))
+    private inner class WPrimeDataType :
+        DrawnDataType<WPrimeRenderSnapshot>(WPRIME_TYPE_ID, R.string.field_header_wprime) {
 
-            if (config.preview) {
-                runCatching {
-                    emitter.updateView(
-                        buildRemoteViews(
-                            previewState(),
-                            config,
-                            clickable = false,
-                            headerText = getString(R.string.field_header_wprime)
-                        )
-                    )
-                }.onFailure { Timber.w(it, "Preview-Render (W′) fehlgeschlagen") }
-                return
-            }
+        override fun build(snapshot: WPrimeRenderSnapshot) = buildWPrimeViewState(snapshot)
 
-            val current = lastWPrimeRenderSnapshot?.let { buildWPrimeViewState(it) }
-                ?: wPrimeViewCoordinator.currentOr(initialState())
-            val header = current.headerText.ifEmpty { getString(R.string.field_header_wprime) }
-            val rendered = runCatching {
-                emitter.updateView(buildRemoteViews(current, config, headerText = header))
-                true
-            }.onFailure { Timber.w(it, "Initiales Render (W′) fehlgeschlagen") }
-                .getOrDefault(false)
-            wPrimeViewCoordinator.registerAfterInitialRender(
-                emitter = emitter,
-                config = config,
-                renderedState = if (rendered) current else null,
-                renderedAtMillis = clock.elapsedMillis(),
-                renderedWallMillis = System.currentTimeMillis()
-            )
-            emitter.setCancellable { wPrimeViewCoordinator.unregister(emitter) }
-            requestTick()
-        }
-
-        private fun previewState(): TargetViewState = TargetViewState(
+        override fun preview() = TargetViewState(
             backgroundColor = getColor(R.color.wprime_green),
             bigText = "78",
             subText = "",
             infoText = getString(R.string.field_wprime_model_fmt, "17,5", 250),
             headerText = getString(R.string.field_header_wprime)
         )
+    }
 
-        private fun initialState(): TargetViewState = TargetViewState(
-            backgroundColor = getColor(R.color.status_gray),
-            bigText = getString(R.string.field_no_value),
-            subText = getString(R.string.field_waiting),
-            infoText = "",
-            headerText = getString(R.string.field_header_wprime)
+    /** Zeit bis oben, sonst bis zum nächsten Berg oder ins Ziel. */
+    private inner class ClimbTimeDataType :
+        DrawnDataType<ClimbRenderSnapshot>(CLIMB_TIME_TYPE_ID, R.string.climb_header) {
+
+        override fun build(snapshot: ClimbRenderSnapshot) = buildClimbViewState(snapshot)
+
+        override fun preview() = buildClimbViewState(
+            ClimbRenderSnapshot(
+                ClimbView(
+                    ClimbView.Kind.TO_TOP, seconds = 275, fine = true, number = 3, count = 4,
+                    meters = 1_200.0, gain = 84.0, grade = 0.07
+                ),
+                diagnosticsActive = false
+            )
         )
     }
 }

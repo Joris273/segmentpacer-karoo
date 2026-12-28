@@ -1,7 +1,11 @@
 package io.hammerhead.rollingpower.data
 
 import io.hammerhead.rollingpower.live.ArrivalEstimator
+import io.hammerhead.rollingpower.live.ClimbGuide
+import io.hammerhead.rollingpower.live.ClimbMemory
+import io.hammerhead.rollingpower.live.ClimbTimer
 import io.hammerhead.rollingpower.live.FuelPlanner
+import io.hammerhead.rollingpower.live.GradeShare
 import io.hammerhead.rollingpower.live.LiveCoach
 import io.hammerhead.rollingpower.pacing.NutritionScheduler
 import io.hammerhead.rollingpower.pacing.RideSnapshot
@@ -69,7 +73,17 @@ class RideSnapshotJsonTest {
             started = true,
             finale = false,
             finished = false,
-            reserveLow = true
+            reserveLow = true,
+            climb = ClimbGuide.State(
+                climbStart = 17_800.0,
+                timer = ClimbTimer.State(
+                    share = GradeShare.GUIDED, work = 105.5, weight = 131.25, real = 240.0, model = 236.5, waiting = 1.0,
+                    speed = 4.25, power = 0.8125
+                ),
+                work = 195.5,
+                seconds = 241.0,
+                memory = ClimbMemory(work = 512.5, seconds = 640.0, real = 655.0, model = 630.25, blindReal = 310.5, blindModel = 290.0)
+            )
         )
     )
 
@@ -105,6 +119,28 @@ class RideSnapshotJsonTest {
         assertEquals(ohne, RideSnapshotJson.fromJson(RideSnapshotJson.toJson(ohne)))
         val ohneGel = voll.copy(live = voll.live!!.copy(fuel = voll.live!!.fuel!!.copy(gelGrams = null, lastHour = emptyList())))
         assertEquals(ohneGel, RideSnapshotJson.fromJson(RideSnapshotJson.toJson(ohneGel)))
+    }
+
+    @Test
+    fun `Bergstand zwischen zwei Anstiegen und ohne Leistungsmesser`() {
+        val climb = voll.live!!.climb!!
+        val staende = listOf(
+            null,
+            ClimbGuide.State(climbStart = null, timer = null, work = 0.0, seconds = 0.0, memory = ClimbMemory()),
+            climb.copy(timer = climb.timer!!.copy(share = GradeShare.FREE, power = null), memory = ClimbMemory())
+        )
+        for (stand in staende) {
+            val fahrt = voll.copy(live = voll.live!!.copy(climb = stand))
+            assertEquals(fahrt, RideSnapshotJson.fromJson(RideSnapshotJson.toJson(fahrt)))
+        }
+    }
+
+    @Test
+    fun `Ein Stand aus App 2_0 gilt weiter, nur ohne Bergfeld`() {
+        val ohneBerg = voll.copy(live = voll.live!!.copy(climb = null))
+        val alt = JSONObject(RideSnapshotJson.toJson(ohneBerg)).put("v", 2)
+        assertEquals(ohneBerg, RideSnapshotJson.fromJson(alt.toString()))
+        assertNull("noch älter", RideSnapshotJson.fromJson(alt.put("v", 1).toString()))
     }
 
     @Test

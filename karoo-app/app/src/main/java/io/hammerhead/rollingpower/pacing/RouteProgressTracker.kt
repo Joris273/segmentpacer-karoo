@@ -55,7 +55,13 @@ data class ProgressResult(
      * In diesem Tick wurde eine Restdistanz nahe null verworfen, weil der Fahrer das Ziel noch
      * nicht erreicht haben kann.
      */
-    val endReportRejected: Boolean = false
+    val endReportRejected: Boolean = false,
+    /**
+     * Unklar, ob das Rad noch auf der Route ist: Der Karoo meldet plötzlich das Ziel. So beginnt es, wenn man
+     * umdreht oder abbiegt, der Rückweg kommt erst Sekunden später. Hängt die Meldung, geht es auf der Route
+     * weiter, und nach [RouteProgressTracker.DOUBT_METERS] ist `uncertain` wieder `false`.
+     */
+    val uncertain: Boolean = false
 )
 
 /** Ein Tick an Navigationsdaten, bereits aus den SDK-Events extrahiert. */
@@ -332,6 +338,9 @@ class RouteProgressTracker(
 
         val reanchored = reanchorPending || previous == null ||
             abs(candidateKm - previous) > reanchorJumpKm
+        // Wieder am Start, etwa für die zweite Auffahrt: Gefahren sind damit nur die ersten Meter. Sonst gälte schon
+        // die nächste falsche Zielmeldung.
+        if (reanchored && candidateKm * 1000.0 <= START_ZONE_METERS) startRouteAt(ride - candidateKm * 1000.0)
         lastRouteKm = candidateKm
         shownKm = candidateKm
         // Der Tacho-Stand, zu dem dieser Wert ankam: Friert die Restdistanz ein, darf die Basis
@@ -385,6 +394,8 @@ class RouteProgressTracker(
         clearPendingJump()
         endReportActive = false
         lastDtdMeters = null
+        // Im Ziel ist die Route für den Karoo zu Ende. Neu geladen beginnt sie dort, wo man gerade steht.
+        if (lastRouteKm!! * 1000.0 >= routeDistance - startToleranceMeters) reanchorPending = true
         return holdOrEstimate(
             Tick(
                 rideMeters = ride,
@@ -577,7 +588,8 @@ class RouteProgressTracker(
             routeChanged = tick.routeChanged,
             settled = drivenSinceAnchor(tick.rideMeters) >= ESTIMATE_SETTLE_METERS,
             reversed = tick.reversed,
-            endReportRejected = true
+            endReportRejected = true,
+            uncertain = drivenSinceAnchor(tick.rideMeters) < DOUBT_METERS
         )
     }
 
@@ -637,6 +649,15 @@ class RouteProgressTracker(
 
         /** Spielraum der Restdistanz über die Routenlänge hinaus, siehe Startlinie. */
         const val DEFAULT_START_TOLERANCE_METERS = 50.0
+
+        /**
+         * So weit hinter dem Start gilt eine Rückkehr noch als neuer Anfang. Am Gerät erkennt der Karoo die Route
+         * erst nach 15 bis 30 Sekunden Fahrt wieder.
+         */
+        const val START_ZONE_METERS = 500.0
+
+        /** So weit ist nach einer unmöglichen Zielmeldung offen, ob man noch auf der Route fährt. */
+        const val DOUBT_METERS = 1_000.0
 
         /**
          * So nah am Ziel gilt die Restdistanz am Anfang einer Fahrt als mehrdeutig: Bei

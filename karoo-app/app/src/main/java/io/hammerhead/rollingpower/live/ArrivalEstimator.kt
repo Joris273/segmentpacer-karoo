@@ -43,13 +43,37 @@ class ArrivalEstimator(private val course: Course, private val table: SpeedTable
         at = state.at
     }
 
+    /**
+     * Übernimmt, was [before] gelernt hat. Mit einem neuen Profil geht es weiter, als hätte es von Anfang an gegolten:
+     * Die gefahrene Zeit bleibt, die gerechneten Zeiten ändern sich so wie für den Weg bis hier.
+     */
+    fun continueFrom(before: ArrivalEstimator) {
+        restore(before.state())
+        val old = before.table
+        if (old.rider == table.rider) return
+        for (kind in 0..1) {
+            val q = if (kind == CLIMB) Q_CLIMB else Q_REST
+            val then = seconds(old, kind, q)
+            if (then == 0.0) continue
+            // So viel zählt die Annahme vom Start noch mit. Sie gilt für jedes Profil gleich.
+            val prior = PRIOR_SECONDS * (MEMORY_SECONDS - real[kind]) / (MEMORY_SECONDS - PRIOR_SECONDS)
+            val sameWatts = q * old.rider.cp / table.rider.cp
+            model[kind] = prior + (model[kind] - prior) * seconds(table, kind, q) / then
+            byPower[kind] = prior + (byPower[kind] - prior) * seconds(table, kind, sameWatts) / then
+        }
+    }
+
+    /** Zeit für den Weg bis hier, nur bergauf oder nur der Rest. */
+    private fun seconds(table: SpeedTable, kind: Int, q: Double): Double =
+        (0 until course.cell(at)).filter { uphill[it] == (kind == CLIMB) }.sumOf { table.secondsPerMeter(q, course.grades[it]) }
+
     /** Position ohne gefahrene Zeit setzen, etwa nach einem Sprung auf der Route. */
     fun jumpTo(meters: Double) {
         at = meters
     }
 
-    /** @param q eigene Leistung als Anteil der CP. */
-    fun advance(meters: Double, seconds: Double, q: Double) {
+    /** @param q eigene Leistung als Anteil der CP. `null` ohne Leistungsmesser: Dann gilt sie als passend zum Tempo. */
+    fun advance(meters: Double, seconds: Double, q: Double?) {
         val d = meters - at
         if (d <= 0) return
         val i = course.cell(meters)
@@ -57,7 +81,7 @@ class ArrivalEstimator(private val course: Course, private val table: SpeedTable
         val keep = 1 - seconds / MEMORY_SECONDS
         real[k] = real[k] * keep + seconds
         model[k] = model[k] * keep + d / course.cellLength * cellSeconds[i]
-        byPower[k] = byPower[k] * keep + d * table.secondsPerMeter(q, course.grades[i])
+        byPower[k] = byPower[k] * keep + (q?.let { d * table.secondsPerMeter(it, course.grades[i]) } ?: seconds)
         at = meters
     }
 
@@ -68,6 +92,9 @@ class ArrivalEstimator(private val course: Course, private val table: SpeedTable
         for (k in 0..1) sum += real[k] / model[k] * (left[k][i] + (left[k][i + 1] - left[k][i]) * u)
         return sum
     }
+
+    /** Sekunden zwischen zwei Stellen der Strecke, etwa bis zum Fuß des nächsten Anstiegs. */
+    fun secondsBetween(from: Double, to: Double): Double = secondsLeft(from) - secondsLeft(to)
 
     /** Gefahrene Zeit im Verhältnis zu der, die bei dieser Leistung zu erwarten war. */
     fun pace(kind: Int): Double = (real[kind] / byPower[kind]).coerceIn(0.7, 1.3)

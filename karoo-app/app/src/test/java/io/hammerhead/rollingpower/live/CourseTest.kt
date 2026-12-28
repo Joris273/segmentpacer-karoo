@@ -88,6 +88,17 @@ class CourseTest {
     }
 
     @Test
+    fun `Hoehe zwischen den Raendern eines Abschnitts`() {
+        val c = Teststrecken.berg()
+        assertEquals(c.edges[0], c.heightAt(0.0), 1e-9)
+        assertEquals(c.edges[40], c.heightAt(40 * c.cellLength), 1e-6)
+        assertEquals("in der Mitte", c.middles[40], c.heightAt(40.5 * c.cellLength), 1e-6)
+        assertEquals(0.25 * c.edges[7] + 0.75 * c.edges[8], c.heightAt(7.75 * c.cellLength), 1e-6)
+        assertEquals("über das Ende hinaus", c.edges.last(), c.heightAt(c.length + 50), 1e-9)
+        assertEquals("vor dem Anfang", c.edges[0], c.heightAt(-5.0), 1e-9)
+    }
+
+    @Test
     fun `Einzelner Messfehler ist kein Anstieg`() {
         val flach = DoubleArray(400) { 200.0 }.also { it[200] = 240.0 }
         val c = Course(d, flach)

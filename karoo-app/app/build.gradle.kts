@@ -34,10 +34,10 @@ android {
         applicationId = "de.segmentpacer.karoo"
         minSdk = 26
         targetSdk = 34
-        // Fuer jede Weitergabe beide erhoehen. versionName muss zu EMPFOHLENE_APP_VERSION im
-        // Planer (windows-planer/karoo_plan_tool/geraete.py) passen.
-        versionCode = 3
-        versionName = "2.0"
+        // Fuer jede Weitergabe beide erhoehen. EMPFOHLENE_APP_VERSION im Planer
+        // (windows-planer/karoo_plan_tool/geraete.py) nur dann, wenn er etwas Neues davon braucht.
+        versionCode = 4
+        versionName = "2.1"
     }
 
     buildFeatures {

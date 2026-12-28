@@ -11,6 +11,8 @@
     <string name="data_type_target_power_desc">Zielwatt-Pacing mit farbiger Hysterese</string>
     <string name="data_type_wprime_name">W′ Reserve</string>
     <string name="data_type_wprime_desc">Verbleibende anaerobe Kapazität in Prozent, farbig</string>
+    <string name="data_type_climb_time_name">Climb Time</string>
+    <string name="data_type_climb_time_desc">Zeit bis oben, sonst bis zum nächsten Berg</string>
 
     <!-- Ride-Feld -->
     <!-- Das Zahnrad zeigt an, dass die Kopfzeile antippbar ist und die Einstellungen oeffnet. -->
@@ -62,6 +64,20 @@
     <string name="live_spare_fmt">noch %1$s · %2$d W frei</string>
     <string name="live_over_fmt">noch %1$s · %2$d W zu viel</string>
     <string name="live_next_climb_fmt">Berg in %1$s: %2$d W</string>
+
+    <!-- Bergfeld: Der Kopf sagt, worauf gezählt wird. -->
+    <string name="climb_header">⚙ BERGZEIT</string>
+    <string name="climb_header_top">⚙ BIS OBEN</string>
+    <string name="climb_header_top_fmt">⚙ BIS OBEN %1$s</string>
+    <string name="climb_header_next">⚙ BERG IN</string>
+    <string name="climb_header_next_fmt">⚙ BERG %1$s IN</string>
+    <string name="climb_header_finish">⚙ BIS INS ZIEL</string>
+    <string name="climb_minutes_seconds_fmt">%1$d:%2$02d</string>
+    <string name="climb_top_fmt">%1$s · %2$d Hm · %3$d %%</string>
+    <string name="climb_next_fmt">in %1$s · %2$s mit %3$d %%</string>
+    <string name="climb_no_position">Noch nicht auf der Route</string>
+    <string name="climb_no_route">Ohne Route erst am Berg</string>
+
     <plurals name="live_attacks_fmt">
         <item quantity="one">≈ %1$d Antritt</item>
         <item quantity="other">≈ %1$d Antritte</item>

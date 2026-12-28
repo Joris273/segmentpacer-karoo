@@ -34,7 +34,17 @@ data class LiveInput(
     /** Position auf der Route in Metern, `null` solange unbekannt. */
     val meters: Double?,
     /** m/s, `null` = unbekannt. */
-    val speed: Double?
+    val speed: Double?,
+    /** Schon auf die Route angesetzt. Vorher, etwa auf der Anfahrt, steht [meters] auf dem Streckenanfang. */
+    val anchored: Boolean = true,
+    /** Abseits der Route, auch vermutlich: [meters] ist nur weitergezählt, das Höhenprofil gehört nicht zu dieser Straße. */
+    val offRoute: Boolean = false,
+    /** Die Vorgabe wird live gerechnet. Mit festem Plan laufen nur Reserve, Ankunft und Bergfeld mit. */
+    val pacing: Boolean = true,
+    /** Vorgabe des festen Plans in Watt, für das Bergfeld der Startwert am Fuß. */
+    val planWatts: Double? = null,
+    /** Anstieg laut Karoo, zählt nur, wenn die Strecke fehlt. */
+    val freeClimb: FreeClimb? = null
 )
 
 /** Vorschau auf den nächsten Anstieg. */
@@ -90,14 +100,16 @@ data class LiveOutput(
     /** Verbrannte und gemeldete Kohlenhydrate in Gramm, `null` ohne Vorrat. */
     val carbsBurned: Double? = null,
     val carbsEaten: Double? = null,
-    val events: List<LiveEvent> = emptyList()
+    val events: List<LiveEvent> = emptyList(),
+    /** Inhalt des Bergfelds. */
+    val climb: ClimbView? = null
 ) {
     enum class Status { NO_PROFILE, NO_ROUTE, COMPUTING, READY, FINISHED }
 }
 
 /**
  * Führt durch die Fahrt: wählt den Modus, hält Reserve und Verpflegung nach, stößt alle paar Sekunden
- * die Suche nach der Vorgabe an und meldet, was der Fahrer wissen muss.
+ * die Suche nach der Vorgabe an, meldet, was der Fahrer wissen muss, und füllt das Bergfeld.
  *
  * ## Threads
  * Diese Klasse gehört dem Tick-Thread. Nur die eigentliche Suche läuft über [worker] woanders; hinein
@@ -123,7 +135,8 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         val finale: Boolean,
         val finished: Boolean,
         /** Vor knapper Reserve ist schon gewarnt. */
-        val reserveLow: Boolean
+        val reserveLow: Boolean,
+        val climb: ClimbGuide.State? = null
     )
 
     /** Was je Profil und Strecke nur einmal gerechnet wird. */
@@ -159,8 +172,13 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         fun secondsLeft(ridden: Double): Double = max(seconds - (ridden - atRidden), 0.0)
     }
 
+    /** Tempo-Tafel zum Profil. Sie hängt nicht an der Strecke. */
+    @Volatile private var table: Pair<Rider, SpeedTable>? = null
     @Volatile private var prepared: Prepared? = null
     @Volatile private var solved: Solved? = null
+
+    /** Für dieses Profil wird die Tafel gerade gerechnet. */
+    @Volatile private var tabling: Rider? = null
     private var preparing: Pair<Rider, Course>? = null
     private var requestedAt: Long? = null
     private var requestedSection: String? = null
@@ -178,6 +196,9 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
     private var arrivalFor: Prepared? = null
     private var restoredArrival: Pair<Double, ArrivalEstimator.State>? = null
 
+    /** Eigene Leistung für die Ankunftszeit, siehe [steadyPower]. `null`, solange der Leistungsmesser nichts gemeldet hat. */
+    private var steadyWatts: Double? = null
+
     /** War die Sekunde davor schon auf der Strecke gefahren? Nur dann zählt der Weg dazwischen. */
     private var onTheMove = false
 
@@ -188,6 +209,7 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
     private var shownWatts: Int? = null
     private var shownSection: String? = null
     private var secondsLeft: Double? = null
+    private val climbs = ClimbGuide()
 
     private var started = false
     private var finale = false
@@ -214,12 +236,14 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         arrival = null
         arrivalFor = null
         restoredArrival = null
+        steadyWatts = null
         onTheMove = false
         ridden = 0.0
         startWatts = null
         shownWatts = null
         shownSection = null
         secondsLeft = null
+        climbs.reset()
         started = false
         finale = false
         finished = false
@@ -242,7 +266,8 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         started = started,
         finale = finale,
         finished = finished,
-        reserveLow = reserveLow
+        reserveLow = reserveLow,
+        climb = climbs.state()
     )
 
     /** @param restSeconds Pause zwischen Sicherung und jetzt, in der sich die Reserve erholt hat. */
@@ -262,35 +287,49 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         finale = state.finale
         finished = state.finished
         reserveLow = state.reserveLow
+        state.climb?.let { climbs.restore(it) }
         // Der Anfang der Fahrt fehlt, daraus lässt sich keine Mindest-CP mehr ableiten.
         history.invalidate()
     }
 
     fun tick(input: LiveInput): LiveOutput {
-        val rider = input.rider ?: return LiveOutput(LiveOutput.Status.NO_PROFILE)
+        val rider = input.rider
+            ?: return LiveOutput(LiveOutput.Status.NO_PROFILE, climb = climbs.without(ClimbView.Kind.NO_PROFILE))
         val recording = input.rideActive && !input.paused
         if (recording) ridden += input.seconds
         val ready = prepare(rider, input.course)
-        val course = ready?.course
         // Vor dem Start zählt der Streckenanfang.
         val meters = input.meters ?: if (input.rideActive) null else 0.0
 
-        updateEnergy(input, rider, course, meters)
-        val events = mutableListOf<LiveEvent>()
+        updateEnergy(input, rider, ready?.course, meters)
+        if (ready != null) {
+            bindCourse(ready, input.rideActive)
+            if (input.rideActive && input.anchored && meters != null) startOverIfBack(ready, meters)
+            if (recording && meters != null) updateArrival(input, meters, rider)
+        }
+        onTheMove = ready != null && recording && meters != null && !input.offRoute
 
-        if (ready == null || course == null) {
-            onTheMove = false
+        val out = if (input.pacing) {
+            pace(input, rider, ready, meters, recording)
+        } else {
+            secondsLeft = null
+            output(LiveOutput.Status.NO_ROUTE, rider, emptyList())
+        }
+        return out.copy(climb = climbView(input, rider, ready, meters, recording))
+    }
+
+    /** Vorgabe, Restzeit, Verpflegung und Meldungen. */
+    private fun pace(input: LiveInput, rider: Rider, ready: Prepared?, meters: Double?, recording: Boolean): LiveOutput {
+        val events = mutableListOf<LiveEvent>()
+        if (ready == null) {
             secondsLeft = null
             if (recording) tickFuel(input, rider, null, null, null, events)
             return output(if (input.course == null) LiveOutput.Status.NO_ROUTE else LiveOutput.Status.COMPUTING, rider, events)
         }
 
-        bindCourse(ready, input.rideActive)
-        val style = input.style ?: if (course.isHillClimb) LiveStyle.TIME_TRIAL else LiveStyle.RACE
-        if (recording && meters != null) updateArrival(input, meters, rider)
-        onTheMove = recording && meters != null
-
-        if (meters != null && meters >= course.length - FINISH_METERS && input.rideActive) {
+        val course = ready.course
+        val style = styleOf(input, course)
+        if (isFinished(input, course, meters)) {
             // Danach geht es nach Hause: keine Verpflegungsmeldungen mehr.
             finished = true
             return output(LiveOutput.Status.FINISHED, rider, events).copy(style = style)
@@ -344,6 +383,50 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         )
     }
 
+    private fun styleOf(input: LiveInput, course: Course): LiveStyle =
+        input.style ?: if (course.isHillClimb) LiveStyle.TIME_TRIAL else LiveStyle.RACE
+
+    private fun isFinished(input: LiveInput, course: Course, meters: Double?): Boolean =
+        input.rideActive && meters != null && meters >= course.length - FINISH_METERS
+
+    private fun climbView(
+        input: LiveInput,
+        rider: Rider,
+        ready: Prepared?,
+        meters: Double?,
+        recording: Boolean
+    ): ClimbView {
+        val timeTrial = input.pacing && ready != null && styleOf(input, ready.course) == LiveStyle.TIME_TRIAL
+        val step = ClimbGuide.Step(
+            seconds = input.seconds,
+            started = input.rideActive && input.anchored,
+            riding = recording,
+            offRoute = input.offRoute,
+            q = input.watts?.let { it / rider.cp },
+            speed = input.speed,
+            target = (if (timeTrial) shownWatts?.toDouble() else input.planWatts)?.let { it / rider.cp }
+        )
+        val arrival = arrival
+        val finished = ready != null && isFinished(input, ready.course, meters)
+        if (ready != null && meters != null && arrival != null && !finished) {
+            return climbs.onCourse(step, ready.course, ready.table, ready.climbs, meters, arrival, secondsLeft)
+        }
+        // Springt auch ein, solange die Strecke nur kurz fehlt, etwa weil der Karoo sie neu berechnet. Im Ziel
+        // nicht: Für ihn geht der Berg dahinter oft noch ein Stück weiter.
+        input.freeClimb?.takeIf { !finished }?.let { climb ->
+            val table = tableFor(rider) ?: return climbs.without(ClimbView.Kind.COMPUTING)
+            return climbs.onFreeClimb(step, table, climb)
+        }
+        return climbs.without(
+            when {
+                finished -> ClimbView.Kind.FINISHED
+                ready != null -> ClimbView.Kind.NO_POSITION
+                input.course != null -> ClimbView.Kind.COMPUTING
+                else -> ClimbView.Kind.NO_ROUTE
+            }
+        )
+    }
+
     private fun output(status: LiveOutput.Status, rider: Rider, events: List<LiveEvent>) = LiveOutput(
         status = status,
         reservePercent = energy.reserve(rider).coerceIn(0.0, 1.0) * 100,
@@ -365,34 +448,69 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         val wanted = rider to course
         if (preparing?.first != rider || preparing?.second !== course) {
             preparing = wanted
-            worker { prepared = Prepared(rider, course, SpeedTable(rider)) }
+            worker { prepared = Prepared(rider, course, table?.takeIf { it.first == rider }?.second ?: makeTable(rider)) }
         }
         return prepared?.takeIf { it.rider == rider && it.course === course }
     }
+
+    /** Tafel zum Profil, oder `null`, solange sie noch gerechnet wird. */
+    private fun tableFor(rider: Rider): SpeedTable? {
+        if (table?.first != rider && tabling != rider) {
+            tabling = rider
+            worker {
+                makeTable(rider)
+                tabling = null
+            }
+        }
+        return table?.takeIf { it.first == rider }?.second
+    }
+
+    private fun makeTable(rider: Rider): SpeedTable = SpeedTable(rider).also { table = rider to it }
 
     /** Neue Strecke oder neues Profil: Alles, was daran hängt, beginnt neu. */
     private fun bindCourse(ready: Prepared, riding: Boolean) {
         if (arrivalFor === ready) return
         val before = arrivalFor
-        val previous = arrival?.state()?.takeIf { riding }
+        val previous = arrival?.takeIf { riding }
         arrivalFor = ready
-        arrival = ArrivalEstimator(ready.course, ready.table, if (ready.course.isHillClimb) 1.0 else RACE_PACE).also { fresh ->
+        arrival = freshArrival(ready).also { fresh ->
             val saved = restoredArrival
             restoredArrival = null
-            // Das eigene Tempo gilt unterwegs auch auf einer neu berechneten Route weiter.
-            (previous ?: saved?.takeIf { sameLength(it.first, ready.course.length) }?.second)?.let { fresh.restore(it) }
+            // Das eigene Tempo gilt unterwegs auch auf einer neu berechneten Route und mit einem neuen Profil weiter.
+            when {
+                previous != null -> fresh.continueFrom(previous)
+                saved != null && sameLength(saved.first, ready.course.length) -> fresh.restore(saved.second)
+            }
         }
         // Mit anderer CP gilt auch ein anderes Startniveau.
         if (before != null && before.rider != ready.rider) startWatts = null
-        if (announcedFor?.let { sameLength(it, ready.course.length) } != true) {
-            announced.clear()
-            finale = false
-            finished = false
-            startWatts = null
-        }
+        if (announcedFor?.let { sameLength(it, ready.course.length) } != true) forgetProgress()
         announcedFor = ready.course.length
         requestedAt = null
     }
+
+    /**
+     * Zurück am Start, etwa nach dem Einfahren oder für die nächste Auffahrt: Die Strecke beginnt von vorn.
+     * Das Tempo von vorhin gilt nicht mehr, und was angesagt wurde, liegt wieder vor dem Fahrer.
+     */
+    private fun startOverIfBack(ready: Prepared, meters: Double) {
+        val before = arrival?.position ?: return
+        if (meters > START_METERS || before - meters <= JUMP_METERS) return
+        arrival = freshArrival(ready).also { it.jumpTo(meters) }
+        forgetProgress()
+        solved = null
+        requestedAt = null
+    }
+
+    private fun forgetProgress() {
+        announced.clear()
+        finale = false
+        finished = false
+        startWatts = null
+    }
+
+    private fun freshArrival(ready: Prepared) =
+        ArrivalEstimator(ready.course, ready.table, if (ready.course.isHillClimb) 1.0 else RACE_PACE)
 
     private fun sameLength(a: Double, b: Double) = abs(a - b) <= SAME_ROUTE_METERS
 
@@ -434,7 +552,10 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
             input.seconds <= 0 -> Unit
             // Sprung auf der Route: nicht als gefahrene Strecke zählen.
             meters - from > max(JUMP_METERS, input.seconds * MAX_SPEED) || from - meters > JUMP_METERS -> arrival.jumpTo(meters)
-            else -> arrival.advance(meters, input.seconds, energy.oxygen / rider.cp)
+            else -> {
+                if (meters > from) input.watts?.let { steadyWatts = steadyPower(steadyWatts, it, input.seconds) }
+                arrival.advance(meters, input.seconds, steadyWatts?.let { it / rider.cp })
+            }
         }
     }
 
@@ -784,6 +905,9 @@ class LiveCoach(private val worker: (() -> Unit) -> Unit = { it() }) {
         private const val RACE_PACE = 0.95
         private const val JUMP_METERS = 150.0
         private const val MAX_SPEED = 25.0
+
+        /** So nah am Start gilt eine Rückkehr als neuer Anfang. Der Karoo erkennt die Route erst nach 15 bis 30 s wieder. */
+        private const val START_METERS = 500.0
 
         /** So weit darf die Länge derselben Route nach einem Neustart abweichen. */
         private const val SAME_ROUTE_METERS = 100.0

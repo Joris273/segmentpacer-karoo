@@ -5,7 +5,7 @@ Die Kotlin-Fassung wird mit `goldwerte.py` gegen diese Datei geprüft. Wer hier 
 
 Einheiten: Watt, Sekunden, Meter, Joule, Gramm. `q` ist eine Leistung als Anteil der eingetragenen CP.
 """
-from math import exp, floor
+from math import exp, floor, sqrt
 
 # --- Reserve (W') ---------------------------------------------------------------------------------------------------------
 FAST_SHARE, TAU_FAST, TAU_SLOW, RECOVERY_REFERENCE = .507, 21.5, 388.0, 250.0   # Chorley 2022: gemessen bei CP - 250 W
@@ -24,6 +24,18 @@ CLIMB_GRADE = .025               # ab hier zählt ein Abschnitt als bergauf
 TT_FLOOR, TT_GOAL = .10, .02     # Zeitfahren: unterwegs nie unter 10 %, im Ziel 2 %
 CLIMB_SHARE, CLIMB_RESERVE = .95, .30   # Rennen: 95 % des Möglichen, oben 30 % übrig
 SMOOTH_METERS, SMOOTH_POINTS = 300.0, 6
+STEADY_TAU = 10.0                # Glättung der eigenen Leistung, wo sie zum gefahrenen Tempo passen muss
+
+# --- Zeit bis oben ----------------------------------------------------------------------------------------------------------
+EXPECT_TAU, EXPECT_PRIOR, EXPECT_START = 180.0, 120.0, .80   # erwartete Leistung: Zeitkonstante, Gewicht und Höhe des Startwerts
+EXPECT_MIN = .30                              # darunter wäre es schneller zu schieben
+# Leistung nach Steigung im Verhältnis zum Schnitt der steilen Stücke: Flach tritt man leichter, steil fester (64 eigene Anstiege).
+GRADE_SHARE = ((-.03, .35), (.0075, .65), (.02, .77), (.0325, .90), (.05, .96), (.07, 1.0), (.09, 1.06), (.12, 1.10))
+GUIDED_SPREAD = .35                           # wer einer Vorgabe folgt, tritt gleichmäßiger: gemessen in einem Bergzeitfahren
+PACE_PRIOR, PACE_RANGE = 900.0, (.7, 1.4)     # Eichung auf den Bergen dieser Fahrt: Gewicht der 1, Grenzen
+BLIND_PRIOR, BLIND_RANGE = 120.0, (.6, 1.6)   # dasselbe ohne Leistungsmesser
+COUNTDOWN_TAU, COUNTDOWN_CHANGE = 10.0, .6    # Anzeige: Zeitkonstante, Wechsel erst ab diesem Teil eines Schritts
+FINE_ON_CLIMB, FINE_BETWEEN = 595.0, 175.0    # darunter in Schritten von 5 s, sonst ganze Minuten; bis zum nächsten Berg ist es ungenauer
 
 # --- Verpflegung ------------------------------------------------------------------------------------------------------------
 NEED = ((.75, 0.0), (1.0, 30.0), (1.5, 45.0), (2.0, 60.0), (2.5, 75.0), (3.0, 90.0))   # g/h nach Gesamtdauer in h
@@ -106,6 +118,11 @@ class Energy:
         return 0.0
 
 
+def steady_power(before, now, dt):
+    """Eigene Leistung, gerade so weit geglättet, dass sie zum Tempo passt; beginnt beim ersten Wert. Nur beim Fahren aufrufen."""
+    return now if before is None else before + (now - before) * (1 - exp(-dt / STEADY_TAU))
+
+
 def speed(watts, grade, air, r):
     a, b, c = .5 * air * r.cda, r.mass * GRAVITY * (r.crr + grade), DRIVETRAIN * max(watts, 0.0)
     v = 5.0 if grade > .02 else 14.0 if grade < -.02 else 9.0
@@ -124,8 +141,8 @@ class SpeedTable:
     def __init__(self, r, altitude=400.0):
         self.nq = floor(Q_MAX / Q_STEP + .5) + 1
         self.ng = floor((GRADE_MAX - GRADE_MIN) / GRADE_STEP + .5) + 1
-        air = 1.225 * exp(-altitude / 8500)
-        self.t = [[1 / speed(i * Q_STEP * r.cp, GRADE_MIN + j * GRADE_STEP, air, r) for i in range(self.nq)] for j in range(self.ng)]
+        self.r, self.air = r, 1.225 * exp(-altitude / 8500)
+        self.t = [[1 / speed(i * Q_STEP * r.cp, GRADE_MIN + j * GRADE_STEP, self.air, r) for i in range(self.nq)] for j in range(self.ng)]
         self.effort = [(i * Q_STEP) ** SPREAD_EXPONENT for i in range(self.nq)]
 
     def row(self, grade):
@@ -136,6 +153,27 @@ class SpeedTable:
         y = min(self.row(grade), self.ng - 1.001); j = int(y); w = y - j
         a, b = self.t[j], self.t[j + 1]
         return (1 - w) * (a[i] * (1 - u) + a[i + 1] * u) + w * (b[i] * (1 - u) + b[i + 1] * u)
+
+    def roll(self, v, q, grade, meters):
+        """`meters` weit mit gleicher Leistung, ab dem Tempo `v`. Rückgabe: Sekunden und Tempo am Ende.
+
+        Antrieb minus Widerstand ändert die Bewegungsenergie: du/dx = 2/m * (P/v - F - k*u) mit u = v², Hangabtrieb und Rollwiderstand F.
+        Ein Schritt ändert u um höchstens ein Viertel und ist nie länger als die Strecke, auf der sich der Unterschied zum Endtempo auf
+        ein Drittel verringert. Innerhalb eines Schritts gilt die Kraft als gleichmäßig. Schneller oder langsamer als das Endtempo der
+        Tafel wird es nicht.
+        """
+        end = 1 / self.seconds_per_meter(q, grade); p = DRIVETRAIN * q * self.r.cp; k = .5 * self.air * self.r.cda
+        force = self.r.mass * GRAVITY * (self.r.crr + grade)
+        v = max(v, 1.0); t = 0.0
+        while meters > 0:
+            if abs(v - end) < .01 * end:
+                return t + meters / end, end
+            slope = 2 / self.r.mass * (p / v - force - k * v * v)
+            reach = self.r.mass / (p / v ** 3 + 2 * k); h = min(meters, reach, .25 * v * v / max(abs(slope), 1e-9))
+            u = v * v + slope * reach * (1 - exp(-h / reach))
+            n = max(sqrt(u), end) if v > end else min(sqrt(u), end)
+            t += 2 * h / (v + n); v = n; meters -= h
+        return t, v
 
     def levels(self, lam):
         """Leistung je Steigung, die Zeit und Anstrengung im Verhältnis `lam` abwägt."""
@@ -295,14 +333,14 @@ class Arrival:
         self.x = 0.0
 
     def advance(self, x, dt, q):
-        """Gefahrene Strecke seit dem letzten Aufruf. `q` = eigene Leistung."""
+        """Gefahrene Strecke seit dem letzten Aufruf. `q` = eigene Leistung (`steady_power`), None ohne Leistungsmesser: Dann gilt sie als passend zum Tempo."""
         d = x - self.x
         if d <= 0:
             return
         i = self.c.cell(x); k = self.kind[i]; keep = 1 - dt / self.MEMORY
         self.real[k] = self.real[k] * keep + dt
         self.model[k] = self.model[k] * keep + d / self.c.ds * self.t[i]
-        self.byPower[k] = self.byPower[k] * keep + d * self.table.seconds_per_meter(q, self.c.grade[i])
+        self.byPower[k] = self.byPower[k] * keep + (dt if q is None else d * self.table.seconds_per_meter(q, self.c.grade[i]))
         self.x = x
 
     def seconds_left(self, x):
@@ -312,6 +350,123 @@ class Arrival:
     def pace(self, k):
         """Gefahrene Zeit im Verhältnis zur Zeit, die bei dieser Leistung zu erwarten war."""
         return clamp(self.real[k] / self.byPower[k], .7, 1.3)
+
+
+def grade_share(grade, spread=1.0):
+    return 1 + spread * (linear(GRADE_SHARE, grade) - 1)
+
+
+def mean_share(table, course, a, b, q, spread=1.0):
+    """Mittel von `grade_share` über die steilen Stücke von `a` bis `b`, nach der Zeit darauf. Auf diesen Schnitt bezieht sich der Startwert."""
+    top = seconds = 0.0
+    for i in range(course.cell(a), course.cell(b - 1) + 1):
+        if course.grade[i] > CLIMB_GRADE:
+            s = table.seconds_per_meter(q, course.grade[i]); top += s * grade_share(course.grade[i], spread); seconds += s
+    return top / seconds if seconds else 1.0
+
+
+class ClimbMemory:
+    """Was die bisherigen Anstiege dieser Fahrt gelehrt haben. Ein Anstieg zählt ab einer Minute."""
+    MIN_SECONDS = 60.0
+
+    def __init__(self):
+        self.work = self.seconds = 0.0        # Leistung mal Zeit und Zeit auf steilen Stücken
+        self.real = self.model = 0.0          # gefahrene und gerechnete Zeit
+        self.blind_real = self.blind_model = 0.0   # dasselbe ohne Leistungsmesser
+
+    def power(self):
+        """Mittlere Leistung an den Bergen, Startwert für den nächsten. None vor dem ersten."""
+        return self.work / self.seconds if self.seconds else None
+
+    def add(self, timer, work, seconds):
+        if seconds >= self.MIN_SECONDS:
+            self.work += work; self.seconds += seconds
+        low, high = BLIND_RANGE if timer.power is None else PACE_RANGE
+        if timer.real < self.MIN_SECONDS or not low <= timer.real / timer.model <= high:   # sonst war es wohl eine andere Straße
+            return
+        if timer.power is None:
+            self.blind_real += timer.real; self.blind_model += timer.model
+        else:                                 # ab jetzt gilt ein anderer Startwert, dazu passt das blind Gelernte nicht mehr
+            self.real += timer.real; self.model += timer.model; self.blind_real = self.blind_model = 0.0
+
+
+class ClimbTimer:
+    """Zeit bis zur Kuppe des Anstiegs, auf dem man gerade fährt.
+
+    Erwartet wird die Leistung, die bisher auf diesem Anstieg getreten wurde, auf den Rest verteilt nach seiner Steigung. Daneben fährt
+    ein gedachter Vergleichsfahrer mit: gleiches Tempo am Fuß, gleiche Leistung, gleiche Strecke. Wind, Windschatten und ein falsches
+    Gewicht zeigen sich darin, dass die gefahrene Zeit von seiner abweicht; um dieses Verhältnis wird der Rest gestreckt.
+
+    `mean` = Mittel von `grade_share` auf diesem Anstieg, auf ihn bezieht sich `start`. `before` = bisherige Anstiege dieser Fahrt.
+    """
+
+    def __init__(self, table, start=EXPECT_START, v=0.0, mean=1.0, spread=1.0, before=None):
+        self.table, self.v = table, v         # v = Tempo des Vergleichsfahrers
+        self.mean, self.spread, self.before = mean, spread, before or ClimbMemory()
+        self.power = None                     # seine Leistung: die eigene, leicht geglättet; None = noch kein Wert vom Leistungsmesser
+        self.work, self.weight = start * EXPECT_PRIOR, mean * EXPECT_PRIOR
+        self.real = self.model = self.waiting = 0.0
+
+    def expected(self):
+        """Erwarteter Schnitt auf den steilen Stücken."""
+        return self.expected_at(None)
+
+    def expected_at(self, grade):
+        return max(self.work / self.weight, EXPECT_MIN) * (self.mean if grade is None else grade_share(grade, self.spread))
+
+    def advance(self, meters, dt, grade, q):
+        """Gefahrene Strecke. `q` = eigene Leistung als Anteil der CP, None ohne Wert. Im Stand nicht aufrufen."""
+        if q is not None:
+            self.power = steady_power(self.power, q, dt)
+            if grade > CLIMB_GRADE:           # Rollen im flachen Zwischenstück sagt nichts über die Leistung am Berg
+                k = exp(-dt / EXPECT_TAU)
+                self.work = self.work * k + q * EXPECT_TAU * (1 - k)
+                self.weight = self.weight * k + grade_share(grade, self.spread) * EXPECT_TAU * (1 - k)
+        self.waiting += dt                    # steht die Position kurz fest, zählt die Zeit erst mit dem nächsten Meter
+        if meters > 0:
+            t, self.v = self.table.roll(self.v, self.expected_at(grade) if q is None else self.power, grade, meters)
+            self.model += t; self.real += self.waiting; self.waiting = 0.0
+
+    def pace(self):
+        b = self.before
+        if self.power is not None:
+            return clamp((b.real + self.real + PACE_PRIOR) / (b.model + self.model + PACE_PRIOR), *PACE_RANGE)
+        known = (b.real + PACE_PRIOR) / (b.model + PACE_PRIOR)       # von Anstiegen mit Leistungsmesser
+        return clamp((b.blind_real + self.real + BLIND_PRIOR * known) / (b.blind_model + self.model + BLIND_PRIOR), *BLIND_RANGE)
+
+    def seconds_left(self, course, x, end, v):
+        """Vom Ort `x` bis zur Kuppe `end`, ab dem Tempo `v`."""
+        t, i = 0.0, course.cell(x)
+        while x < end and i < course.n:
+            e = min((i + 1) * course.ds, end)
+            if e > x:
+                dt, v = self.table.roll(v, self.expected_at(course.grade[i]), course.grade[i], e - x); t += dt
+            x = e; i += 1
+        return t * self.pace()
+
+    def seconds_left_free(self, meters, gain, v):
+        """Ohne Höhenprofil: Strecke und Höhenmeter bis oben genügen, gerechnet mit der mittleren Steigung."""
+        grade = gain / max(meters, 1.0)
+        return self.table.roll(v, self.expected_at(grade), grade, meters)[0] * self.pace()
+
+
+class Countdown:
+    """Ruhige Anzeige: zählt mit der Uhr herunter und zieht sich sanft auf den gerechneten Wert."""
+
+    def __init__(self, fine_below=FINE_ON_CLIMB):
+        self.value = self.shown = None; self.fine_below = fine_below
+
+    def update(self, seconds, dt, follow=True):
+        """`dt` = gefahrene Sekunden, 0 im Stand. Ohne `follow` läuft nur die Uhr weiter. Rückgabe: Sekunden für die Anzeige."""
+        if self.value is None:
+            self.value = seconds
+        else:
+            v = max(self.value - dt, 0.0)
+            self.value = v + (seconds - v) * (1 - exp(-dt / COUNTDOWN_TAU)) if follow else v
+        step = 5 if self.value < self.fine_below else 60
+        if self.shown is None or abs(self.value - self.shown) > COUNTDOWN_CHANGE * step or (step == 5 and self.shown > self.fine_below):
+            self.shown = floor(self.value / step + .5) * step
+        return self.shown
 
 
 def burn(watts, cp, kg):

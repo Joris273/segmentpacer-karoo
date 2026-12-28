@@ -2,6 +2,8 @@ package io.hammerhead.rollingpower.pacing
 
 import io.hammerhead.rollingpower.live.Climb
 import io.hammerhead.rollingpower.live.ClimbPreview
+import io.hammerhead.rollingpower.live.ClimbView
+import io.hammerhead.rollingpower.live.FreeClimb
 import io.hammerhead.rollingpower.live.FuelSupply
 import io.hammerhead.rollingpower.live.LiveOutput
 import io.hammerhead.rollingpower.live.LiveStyle
@@ -82,7 +84,8 @@ class TickTraceTest {
             "ride", "rt", "rtSrc", "total", "p", "p3", "buf", "miss", "win", "roll", "n", "segRoll", "restart",
             "km", "src", "settled", "off", "tacho", "brg", "spd", "dtd", "rejoin", "seg", "tgt", "skip",
             "ref", "cand", "color", "wIn", "dt", "wJ", "wPct", "dep", "hydIdx", "nutFired",
-            "live", "style", "sect", "avg", "ox", "goal", "goalS", "left", "fat", "climb", "burn", "eat"
+            "live", "style", "sect", "avg", "ox", "goal", "goalS", "left", "fat", "climb", "burn", "eat",
+            "top", "topNo", "topS", "topE", "topM", "topH", "topQ", "topP", "kTop"
         )
         assertEquals(expected, keys.toList())
     }
@@ -137,6 +140,26 @@ class TickTraceTest {
         assertEquals("150.3", values["burn"])
         assertEquals("55", values["eat"])
         assertEquals("ohne Live-Rechnung leer", "-", parse(trace().toLine())["style"])
+    }
+
+    @Test
+    fun `Bergfeld und Angabe des Karoo stehen nebeneinander`() {
+        val climb = ClimbView(
+            ClimbView.Kind.TO_TOP, seconds = 275, fine = true, number = 3, count = 4, meters = 1_234.4, gain = 84.06, grade = 0.068,
+            estimate = 273.44, expected = 0.8741, pace = 1.0318
+        )
+        val values = parse(trace().copy(climb = climb, karooClimb = FreeClimb(1_241.6, 85.0)).toLine())
+        assertEquals("TO_TOP", values["top"])
+        assertEquals("3/4", values["topNo"])
+        assertEquals("275", values["topS"])
+        assertEquals("273.4", values["topE"])
+        assertEquals("1234", values["topM"])
+        assertEquals("84.1", values["topH"])
+        assertEquals("0.874", values["topQ"])
+        assertEquals("1.032", values["topP"])
+        assertEquals("1242m/85.0m", values["kTop"])
+        assertEquals("NO_ROUTE", parse(trace().copy(climb = ClimbView(ClimbView.Kind.NO_ROUTE)).toLine())["top"])
+        assertEquals("-", parse(trace().toLine())["kTop"])
     }
 
     @Test

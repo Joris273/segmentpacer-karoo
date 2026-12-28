@@ -8,8 +8,8 @@ import json
 from math import pi, sin
 from pathlib import Path
 
-from rechenkern import (Arrival, Course, Energy, Fuel, Rider, SpeedTable, Supply, TT_FLOOR, TT_GOAL, altitude_factor, burn, climb_limit, minimum_cp,
-                        solve, target_at, tt_cap)
+from rechenkern import (Arrival, CLIMB_GRADE, ClimbMemory, ClimbTimer, Countdown, Course, Energy, FINE_BETWEEN, FINE_ON_CLIMB, Fuel, GUIDED_SPREAD, Rider, SpeedTable, Supply,
+                        TT_FLOOR, TT_GOAL, altitude_factor, burn, climb_limit, grade_share, mean_share, minimum_cp, solve, steady_power, target_at, tt_cap)
 
 ZIEL = Path(__file__).resolve().parent.parent / "karoo-app" / "app" / "src" / "test" / "resources" / "goldwerte_live.json"
 
@@ -43,6 +43,35 @@ def leistung(t):
     return max(p, 0.0)
 
 
+def bergzeit(r, tafel, c, a, b, art, start, spread, merk):
+    """Fährt den Anstieg von `a` bis `b` hinauf: schnell hinein, etwas Gegenwind, ein kurzer Halt, ein GPS-Aussetzer. Je Minute ein Stand.
+
+    `merk` = was die Anstiege davor gelehrt haben, dieser kommt am Ende dazu.
+    """
+    e, x, v, t, ort, arbeit, steil = Energy(), a, 10.0, 0, a, 0.0, 0.0
+    mittel = grade_share((c.edge[int(b / c.ds + .5)] - c.edge[c.cell(a)]) / (b - a), spread) if art == "frei" else mean_share(tafel, c, a, b, start, spread)
+    uhr, anzeige, zeilen = ClimbTimer(tafel, start, v, mittel, spread, merk), Countdown(), []
+    while x < b - 1:
+        e.step(r, leistung(t), 1.0, 1.0); q = e.oxygen / r.cp; grade = c.grade[c.cell(x)]
+        steht, fest = 300 <= t < 320, 400 <= t < 425
+        v = 0.0 if steht else v + .1 * (.94 / tafel.seconds_per_meter(q, grade) - v)
+        x += v; t += 1
+        if not fest:                          # sonst steht die gemeldete Position, obwohl gefahren wird
+            weg, ort = x - ort, x
+        if not steht:
+            uhr.advance(0.0 if fest else weg, 1.0, grade, None if art == "blind" else leistung(t - 1) / r.cp)
+            if art != "blind" and grade > CLIMB_GRADE:
+                arbeit += leistung(t - 1) / r.cp; steil += 1.0
+        hm = c.edge[int(b / c.ds + .5)] - c.edge[c.cell(ort)]
+        rest = uhr.seconds_left_free(b - ort, hm, v) if art == "frei" else uhr.seconds_left(c, ort, b, v)
+        zahl = anzeige.update(rest, 0.0 if steht else 1.0, not fest)
+        if t % 60 == 0 or b - x < 30:
+            zeilen.append([t, runde(x, 3), runde(uhr.expected(), 7), runde(uhr.real, 3), runde(uhr.model, 4), runde(uhr.pace(), 7), runde(rest, 4), zahl])
+    merk.add(uhr, arbeit, steil)
+    return {"climb": [runde(a, 6), runde(b, 6)], "kind": art, "start": start, "guided": spread < 1, "mean": runde(mittel, 9), "rows": zeilen,
+            "after": [runde(z, 5) for z in (merk.work, merk.seconds, merk.real, merk.model, merk.blind_real, merk.blind_model)]}
+
+
 def runde(x, n=6):
     return round(x, n)
 
@@ -53,7 +82,16 @@ def main():
     aus = {"rider": {"cp": r.cp, "wPrime": r.w_prime, "riderKg": r.rider_kg, "bikeKg": r.mass - r.rider_kg}}
     aus["altitude"] = [[h, runde(altitude_factor(h), 9)] for h in (0, 250, 700, 1250, 1800, 2250, 3000, 4250, 5000)]
     aus["burn"] = [[w, runde(burn(w, r.cp, r.rider_kg), 9)] for w in (0, 80, 150, 210, 250, 330)]
+    aus["gradeShare"] = [[g, runde(grade_share(g), 9), runde(grade_share(g, GUIDED_SPREAD), 9)] for g in (-.08, -.03, -.01, 0.0, .0075, .015, .025, .0411, .06, .085, .12, .2)]
     aus["speed"] = [[q, g, runde(tafel.seconds_per_meter(q, g), 9)] for q in (0.0, .333, .62, 1.0, 1.59) for g in (-.21, -.043, 0.0, .0137, .08, .26)]
+
+    aus["roll"] = [[v, q, g, m, *(runde(z, 7) for z in tafel.roll(v, q, g, m))] for v, q, g, m in (
+        (10.0, .8, .07, 50.0), (10.0, .8, .07, 900.0), (0.0, 1.0, .06, 200.0), (4.0, .8, 0.0, 150.0), (4.2, .8, -.03, 100.0), (5.0, .5, .12, 50.0), (3.0, 0.0, .05, 40.0), (14.0, .0, .0, 300.0), (9.0, .1, .04, 80.0))]
+
+    aus["countdown"] = []
+    for ab, von in ((FINE_ON_CLIMB, 700.0), (FINE_BETWEEN, 330.0)):
+        z = Countdown(ab)
+        aus["countdown"].append([ab, von, [z.update(max(von - .96 * t + 12 * sin(t / 7), 0.0), 0.0 if 100 <= t < 130 else 1.0) for t in range(int(von))][::3]])
 
     # Reserve über eine unruhige Fahrt, ohne und mit Höhe
     e, folge = Energy(), []
@@ -81,7 +119,24 @@ def main():
                            "target": runde(target_at(c, tafel, r, p, x), 5), "target2": runde(target_at(c, tafel, r, p, x + 700), 5), "cap": runde(tt_cap(240.0, p.watts, p.seconds), 7),
                            "levels": [runde(p.levels[j], 7) for j in range(20, 72, 5)]})
         g["plans"] = plaene
+        # Im Zeitfahren nach Vorgabe, sonst frei. Auf der Runde lernt der zweite Anstieg vom ersten.
+        g["topTimes"] = []
+        for art in ("watt", "blind", "frei"):
+            merk = ClimbMemory()
+            for (a, b, _), start in zip(c.climbs(), (1.05, .8) if name == "berg" else (.8, .7)):
+                g["topTimes"].append(bergzeit(r, tafel, c, a, b, art, merk.power() or start, GUIDED_SPREAD if name == "berg" else 1.0, merk))
         g["limits"] = [[runde(v, 4) for v in climb_limit(c, tafel, r, Energy(1500, 3000, 200, .5), a, b, (1.0, .93))] for a, b, _ in c.climbs()]
+
+    # Ankunft vom Start weg: zwei Minuten ohne Wert vom Leistungsmesser, danach mit der geglätteten eigenen Leistung
+    c = Course(aus["courses"]["berg"]["distance"], aus["courses"]["berg"]["elevation"])
+    ank, p, x, aus["arrivalStart"] = Arrival(c, tafel), None, 0.0, []
+    for t in range(900):
+        x += .95 / tafel.seconds_per_meter(leistung(t) / r.cp, c.grade[c.cell(x)])
+        if t >= 120:
+            p = steady_power(p, leistung(t) / r.cp, 1.0)
+        ank.advance(x, 1.0, p)
+        if t % 60 == 59:
+            aus["arrivalStart"].append([t, runde(x, 4), runde(ank.seconds_left(x), 4), runde(ank.pace(1), 8)])
 
     # Ankunft und Verpflegung auf der Rundstrecke: Das Tempo folgt der Physik, etwas schneller als allein
     c = Course(aus["courses"]["rund"]["distance"], aus["courses"]["rund"]["elevation"])
@@ -113,6 +168,8 @@ def main():
     print(f"{ZIEL.name}: {ZIEL.stat().st_size / 1024:.0f} KB")
     for name, g in aus["courses"].items():
         print(name, g["cells"], "Zellen, Bergzeitfahren", g["hillClimb"], g["climbs"], [p["watts"] for p in g["plans"]], g["limits"])
+        for z in g["topTimes"]:
+            print("  bis oben", z["kind"], z["rows"][0], z["rows"][-1])
     for f in aus["fuel"]:
         print(f["supply"], f["end"], f["events"])
     print("Mindest-CP", aus["minimumCp"], "Overdraft", [x for x in aus["overdraft"] if x][:4])

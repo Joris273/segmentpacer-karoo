@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -60,6 +61,134 @@ class LiveGoldwerteTest {
         gold.getJSONArray("speed").rows().forEach {
             assertEquals(it.getDouble(2), table.secondsPerMeter(it.getDouble(0), it.getDouble(1)), 1e-8)
         }
+    }
+
+    @Test
+    fun `Ankunft vom Start weg stimmt mit und ohne Leistungsmesser`() {
+        val c = course("berg")
+        val arrival = ArrivalEstimator(c, table)
+        val expected = gold.getJSONArray("arrivalStart").rows().associateBy { it.getInt(0) }
+        var steady: Double? = null
+        var x = 0.0
+        for (t in 0 until 900) {
+            val q = power(t) / rider.cp
+            x += 0.95 / table.secondsPerMeter(q, c.grades[c.cell(x)])
+            if (t >= 120) steady = steadyPower(steady, q, 1.0)
+            arrival.advance(x, 1.0, steady)
+            expected[t]?.let {
+                assertEquals(it.getDouble(1), x, 0.01)
+                assertEquals("nach $t s", it.getDouble(2), arrival.secondsLeft(x), 0.01)
+                assertEquals("nach $t s", it.getDouble(3), arrival.pace(ArrivalEstimator.CLIMB), 1e-6)
+            }
+        }
+        assertEquals(15, expected.size)
+    }
+
+    @Test
+    fun `Schwung am Fuss und an der Kuppe stimmt`() {
+        gold.getJSONArray("roll").rows().forEach {
+            val motion = SpeedTable.Motion(it.getDouble(0))
+            assertEquals(it.getDouble(4), table.roll(motion, it.getDouble(1), it.getDouble(2), it.getDouble(3)), 1e-5)
+            assertEquals(it.getDouble(5), motion.speed, 1e-5)
+        }
+    }
+
+    @Test
+    fun `Anzeige zaehlt so ruhig herunter wie die Referenz`() {
+        gold.getJSONArray("countdown").rows().forEach { run ->
+            val fineBelow = run.getDouble(0)
+            val from = run.getDouble(1)
+            val countdown = Countdown()
+            val shown = (0 until from.toInt()).map { t ->
+                val seconds = max(from - 0.96 * t + 12 * sin(t / 7.0), 0.0)
+                countdown.update(seconds, if (t in 100 until 130) 0.0 else 1.0, fineBelow)
+            }
+            val expected = run.getJSONArray(2).numbers().map { it.toInt() }
+            assertEquals("ab $from s", expected, shown.filterIndexed { t, _ -> t % 3 == 0 })
+        }
+    }
+
+    @Test
+    fun `Zeit bis oben stimmt mit und ohne Leistungsmesser und ohne Strecke`() {
+        for (name in listOf("berg", "rund")) {
+            val c = course(name)
+            val runs = gold.getJSONObject("courses").getJSONObject(name).getJSONArray("topTimes")
+            // Der zweite Anstieg lernt vom ersten, für jede Art getrennt.
+            val memories = mutableMapOf<String, ClimbMemory>()
+            for (i in 0 until runs.length()) {
+                val run = runs.getJSONObject(i)
+                val kind = run.getString("kind")
+                memories[kind] = checkTopTimes(c, run, memories[kind] ?: ClimbMemory())
+            }
+        }
+    }
+
+    @Test
+    fun `Leistung nach Steigung verteilt sich wie in der Referenz`() {
+        gold.getJSONArray("gradeShare").rows().forEach {
+            assertEquals(it.getDouble(1), GradeShare.FREE.at(it.getDouble(0)), 1e-8)
+            assertEquals(it.getDouble(2), GradeShare.GUIDED.at(it.getDouble(0)), 1e-8)
+        }
+    }
+
+    /** Dieselbe Bergfahrt wie `bergzeit` in `goldwerte.py`: Gegenwind, ein kurzer Halt, ein GPS-Aussetzer. */
+    private fun checkTopTimes(c: Course, g: JSONObject, before: ClimbMemory): ClimbMemory {
+        val (foot, top) = g.getJSONArray("climb").numbers().let { it[0] to it[1] }
+        val kind = g.getString("kind")
+        val expected = g.getJSONArray("rows").rows().associateBy { it.getInt(0) }
+        val energy = EnergyState()
+        val share = if (g.getBoolean("guided")) GradeShare.GUIDED else GradeShare.FREE
+        val start = before.power ?: g.getDouble("start")
+        assertEquals("Startwert", g.getDouble("start"), start, 1e-9)
+        val climb = c.climbs.single { abs(it.start - foot) < 1 }
+        val mean = if (kind == "frei") share.at(climb.gain / climb.length) else share.meanOn(climb, c, table, start)
+        assertEquals("Mittel", g.getDouble("mean"), mean, 1e-7)
+        val timer = ClimbTimer(table, start, 10.0, share, mean, before)
+        var work = 0.0
+        var steep = 0.0
+        val countdown = Countdown()
+        var x = foot
+        var at = foot
+        var v = 10.0
+        var t = 0
+        var checked = 0
+        while (x < top - 1) {
+            val watts = power(t)
+            energy.step(rider, watts, 1.0, 1.0)
+            val q = energy.oxygen / rider.cp
+            val grade = c.grades[c.cell(x)]
+            val stands = t in 300 until 320
+            val stuck = t in 400 until 425
+            v = if (stands) 0.0 else v + 0.1 * (0.94 / table.secondsPerMeter(q, grade) - v)
+            x += v
+            t++
+            val moved = if (stuck) 0.0 else x - at
+            if (!stuck) at = x
+            if (!stands) timer.advance(moved, 1.0, grade, if (kind == "blind") null else watts / rider.cp)
+            if (!stands && kind != "blind" && grade > PaceSolver.CLIMB_GRADE) {
+                work += watts / rider.cp
+                steep++
+            }
+            val gain = c.edges[(top / c.cellLength + 0.5).toInt()] - c.edges[c.cell(at)]
+            val left = if (kind == "frei") timer.secondsLeft(top - at, gain, v) else timer.secondsLeft(c, at, top, v)
+            val shown = countdown.update(left, if (stands) 0.0 else 1.0, follow = !stuck)
+            expected[t]?.let {
+                val label = "$kind ab $foot nach $t s"
+                assertEquals(label, it.getDouble(1), x, 0.01)
+                assertEquals(label, it.getDouble(2), timer.expected, 1e-5)
+                assertEquals(label, it.getDouble(3), timer.state().real, 1e-3)
+                assertEquals(label, it.getDouble(4), timer.state().model, 0.01)
+                assertEquals(label, it.getDouble(5), timer.pace, 1e-5)
+                assertEquals(label, it.getDouble(6), left, 0.05)
+                assertEquals(label, it.getInt(7), shown)
+                checked++
+            }
+        }
+        assertEquals(expected.size, checked)
+        val after = before.with(work, steep, timer.state())
+        val learned = listOf(after.work, after.seconds, after.real, after.model, after.blindReal, after.blindModel)
+        g.getJSONArray("after").numbers().zip(learned).forEach { (gold, own) -> assertEquals("$kind ab $foot, gelernt", gold, own, 0.01) }
+        return after
     }
 
     @Test

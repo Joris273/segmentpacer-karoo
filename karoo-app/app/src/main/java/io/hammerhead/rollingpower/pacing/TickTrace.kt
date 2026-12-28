@@ -1,5 +1,7 @@
 package io.hammerhead.rollingpower.pacing
 
+import io.hammerhead.rollingpower.live.ClimbView
+import io.hammerhead.rollingpower.live.FreeClimb
 import io.hammerhead.rollingpower.live.FuelSupply
 import io.hammerhead.rollingpower.live.LiveOutput
 import io.hammerhead.rollingpower.model.AppSettings
@@ -56,9 +58,12 @@ data class TickTrace(
     val hydrationIndex: Long?,
     val nutritionFired: Int,
     /** Live-Rechnung, `null` mit festem Plan. */
-    val live: LiveOutput? = null
+    val live: LiveOutput? = null,
+    val climb: ClimbView? = null,
+    /** Derselbe Anstieg laut Karoo, zum Vergleich. */
+    val karooClimb: FreeClimb? = null
 ) {
-    fun toLine(): String = StringBuilder(420)
+    fun toLine(): String = StringBuilder(500)
         .kv("ride", ride.toString())
         .kv("rt", rideTimeSeconds?.toString())
         .kv("rtSrc", rideTimeSource)
@@ -106,6 +111,15 @@ data class TickTrace(
         .kv("climb", live?.nextClimb?.let { "${num(it.metersAhead, 0)}m@${num(it.watts, 0)}W" })
         .kv("burn", num(live?.carbsBurned, 1))
         .kv("eat", num(live?.carbsEaten, 0))
+        .kv("top", climb?.kind?.name)
+        .kv("topNo", climb?.number?.let { "$it/${climb.count}" })
+        .kv("topS", climb?.seconds?.toString())
+        .kv("topE", num(climb?.estimate, 1))
+        .kv("topM", num(climb?.meters, 0))
+        .kv("topH", num(climb?.gain, 1))
+        .kv("topQ", num(climb?.expected, 3))
+        .kv("topP", num(climb?.pace, 3))
+        .kv("kTop", karooClimb?.let { "${num(it.metersLeft, 0)}m/${num(it.gainLeft, 1)}m" })
         .toString()
         .trimEnd()
 

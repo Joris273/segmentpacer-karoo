@@ -1,7 +1,9 @@
 package io.hammerhead.rollingpower.pacing
 
 import io.hammerhead.rollingpower.data.RideSnapshotJson
+import io.hammerhead.rollingpower.live.ClimbView
 import io.hammerhead.rollingpower.live.Course
+import io.hammerhead.rollingpower.live.FreeClimb
 import io.hammerhead.rollingpower.live.LiveEvent
 import io.hammerhead.rollingpower.live.LiveOutput
 import io.hammerhead.rollingpower.live.LiveStyle
@@ -42,14 +44,23 @@ class PacingEngineLiveTest {
     private val athlet = AthleteSettings(criticalPowerWatts = 250, wPrimeJoule = 18_000, riderKg = 72.0)
     private val vorrat = FuelSettings(bottles = 2, bottleMl = 750, bottleCarbs = 60, gels = 3, gelCarbs = 40).supply()
 
+    private val tafel = SpeedTable(athlet.liveRider(null, indoor = false)!!)
+
     private inner class Fahrt(
         val strecke: Course,
         var modus: PacingMode = PacingMode.AUTO,
         var engine: PacingEngine = PacingEngine(),
         var athlet: AthleteSettings = this@PacingEngineLiveTest.athlet
     ) {
+        var einstellungen = plan
         var millis = 10_000L
         var meter = 0.0
+
+        /** Anfahrt vor dem ersten Meter der Strecke: Sie steht nur auf dem Tacho. */
+        var vorlauf = 0.0
+
+        /** Was der Karoo zuletzt gemeldet hat. Ohne GPS bleibt es stehen. */
+        private var gemeldet = 0.0
         val meldungen = mutableListOf<PacingEngine.AlertEvent>()
         lateinit var out: PacingEngine.TickOutput
 
@@ -61,10 +72,15 @@ class PacingEngineLiveTest {
             umweg: Double? = null,
             rueckwaerts: Boolean = false,
             route: Boolean = true,
-            schnitt3s: Double? = watts
+            schnitt3s: Double? = watts,
+            anfahrt: Boolean = false,
+            amZiel: Boolean = false,
+            gps: Boolean = true,
+            karooBerg: FreeClimb? = null
         ): PacingEngine.TickOutput {
             millis += 1_000
-            if (aktiv && !pause) meter += tempo
+            if (aktiv && !pause) if (anfahrt) vorlauf += tempo else meter += tempo
+            if (gps) gemeldet = meter
             if (watts != null) {
                 engine.onPowerSample(watts, alive = true, atMillis = millis)
                 engine.onSmoothed3sSample(schnitt3s ?: watts, alive = true, atMillis = millis)
@@ -72,7 +88,7 @@ class PacingEngineLiveTest {
             out = engine.tick(
                 PacingEngine.TickInput(
                     nowMillis = millis,
-                    settings = plan,
+                    settings = einstellungen,
                     athlete = athlet,
                     rideActive = aktiv,
                     ridePaused = pause,
@@ -81,17 +97,18 @@ class PacingEngineLiveTest {
                         navigatingRoute = route,
                         routeDistanceMeters = strecke.length.takeIf { route },
                         rejoinDistanceMeters = umweg,
-                        distanceToDestinationMeters = (strecke.length - meter).takeIf { route && umweg == null },
+                        distanceToDestinationMeters = (if (amZiel) 0.0 else strecke.length - gemeldet).takeIf { route && umweg == null },
                         reversed = rueckwaerts
                     ),
-                    rideDistanceMeters = meter,
+                    rideDistanceMeters = vorlauf + gemeldet,
                     distanceReceived = aktiv,
                     wallMillis = WANDUHR + millis,
                     speedMetersPerSecond = tempo,
                     mode = modus,
                     rider = athlet.liveRider(null, indoor = false),
                     supply = vorrat,
-                    course = if (modus == PacingMode.PLAN || !route) null else strecke
+                    course = strecke.takeIf { route },
+                    freeClimb = karooBerg
                 )
             )
             out.dueAlert?.let { meldungen += it }
@@ -100,10 +117,15 @@ class PacingEngineLiveTest {
 
         fun fahre(sekunden: Int, watts: Double, tempo: Double = 8.0) = repeat(sekunden) { tick(watts, tempo) }
 
+        /** Tempo, das an dieser Stelle zu [watts] gehört. */
+        fun tempoBei(watts: Double): Double = 1 / tafel.secondsPerMeter(watts / 250.0, strecke.grades[strecke.cell(meter)])
+
+        fun klettere(sekunden: Int, watts: Double) = repeat(sekunden) { tick(watts, tempoBei(watts)) }
+
         fun sichere(): RideSnapshot = engine.snapshot(
             PacingEngine.TickInput(
-                nowMillis = millis, settings = plan, athlete = athlet, rideActive = true, ridePaused = false, autoPaused = false,
-                nav = NavSnapshot(true, strecke.length, null, strecke.length - meter), rideDistanceMeters = meter,
+                nowMillis = millis, settings = einstellungen, athlete = athlet, rideActive = true, ridePaused = false, autoPaused = false,
+                nav = NavSnapshot(true, strecke.length, null, strecke.length - meter), rideDistanceMeters = vorlauf + meter,
                 distanceReceived = true, wallMillis = WANDUHR + millis, mode = modus
             ),
             out.rideTimeSeconds
@@ -124,7 +146,6 @@ class PacingEngineLiveTest {
 
     /** Bergzeitfahren genau nach Anzeige. @return gefahrene Sekunden bis kurz vor dem Ziel. */
     private fun nachAnzeige(f: Fahrt, tritt: DoubleArray, jeSekunde: (vorher: Int) -> Unit = {}): Int {
-        val tafel = SpeedTable(athlet.liveRider(null, indoor = false)!!)
         f.tick(null, aktiv = false)
         f.engine.prepareForRideStart()
         val letzte = ArrayDeque<Double>()
@@ -133,8 +154,7 @@ class PacingEngineLiveTest {
             val soll = f.out.targetWatts!!
             letzte.addLast(soll * tritt[s % tritt.size])
             if (letzte.size > 3) letzte.removeFirst()
-            val tempo = 1 / tafel.secondsPerMeter(soll / 250.0, f.strecke.grades[f.strecke.cell(f.meter)])
-            f.tick(letzte.last(), tempo, schnitt3s = letzte.average())
+            f.tick(letzte.last(), f.tempoBei(soll.toDouble()), schnitt3s = letzte.average())
             jeSekunde(soll)
             s++
         }
@@ -439,6 +459,244 @@ class PacingEngineLiveTest {
         }
         assertEquals(1, warnungen(an = true))
         assertEquals(0, warnungen(an = false))
+    }
+
+    // ------------------------------------------------------------------
+    // Bergfeld
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `Bergfeld laeuft auch im festen Plan nach Tacho-Distanz auf der Strecke`() {
+        val f = Fahrt(Teststrecken.runde(), modus = PacingMode.PLAN)
+        f.engine.prepareForRideStart()
+        // 900 m Anfahrt: Der Plan zählt sie mit, das Bergfeld nicht.
+        repeat(90) { f.tick(150.0, tempo = 10.0, umweg = 300.0, anfahrt = true) }
+        f.fahre(600, 170.0, tempo = 10.0)
+        val (erster, _) = f.strecke.climbs
+        assertNull(f.out.live)
+        assertEquals(ProgressSource.RIDE, f.out.progress.source)
+        assertEquals(f.meter + 900, f.out.progress.km * 1000, 1.0)
+        val davor = f.out.climb!!
+        assertEquals(ClimbView.Kind.TO_CLIMB, davor.kind)
+        assertEquals(1 to 2, davor.number to davor.count)
+        assertEquals(erster.start - f.meter, davor.meters!!, 1.0)
+
+        while (f.meter < erster.start + 5) f.tick(170.0, tempo = 10.0)
+        assertEquals("am Fuß gilt die Vorgabe des Plans", 111 / 250.0, f.out.climb!!.expected!!, 0.01)
+        while (f.meter < erster.start + 3_000) f.tick(210.0, tempo = 3.6)
+        val oben = f.out.climb!!
+        assertEquals(ClimbView.Kind.TO_TOP, oben.kind)
+        assertEquals("nach zehn Minuten das wirklich Getretene", 210 / 250.0, oben.expected!!, 0.02)
+        assertEquals((erster.end - f.meter) / 3.6, oben.seconds!!.toDouble(), 0.08 * oben.seconds!!)
+    }
+
+    @Test
+    fun `Im Automatikmodus steht das Bergfeld neben der Vorgabe`() {
+        val f = Fahrt(Teststrecken.berg())
+        f.engine.prepareForRideStart()
+        f.klettere(300, 240.0)
+        assertEquals(f.out.live!!.climb, f.out.climb)
+        assertEquals(ClimbView.Kind.TO_TOP, f.out.climb!!.kind)
+        // Beide Zeiten meinen dieselbe Kuppe: hier liegt sie im Ziel.
+        assertEquals(f.out.live!!.secondsLeft!!, f.out.climb!!.estimate!!, 0.06 * f.out.live!!.secondsLeft!!)
+    }
+
+    @Test
+    fun `Auf der Anfahrt bleibt das Bergfeld Vorschau`() {
+        val f = Fahrt(Teststrecken.berg())
+        f.engine.prepareForRideStart()
+        f.tick(null, aktiv = false)
+        val vorschau = f.out.climb!!
+        repeat(60) { f.tick(150.0, tempo = 8.0, umweg = 400.0, anfahrt = true) }
+        assertEquals(ProgressSource.ROUTE_PENDING, f.out.progress.source)
+        assertEquals(vorschau.meters!!, f.out.climb!!.meters!!, 1.0)
+        assertEquals(1.0, f.out.climb!!.pace!!, 1e-9)
+        assertEquals(vorschau.seconds!!.toDouble(), f.out.climb!!.seconds!!.toDouble(), 60.0)
+        f.klettere(180, 240.0)
+        assertTrue("${f.out.climb}", f.out.climb!!.pace!! in 0.98..1.02 && f.out.climb!!.meters!! < vorschau.meters!! - 400)
+
+        // Bis zum ersten Berg eines Rennens dauert es auf der Anfahrt noch genauso lange.
+        val rennen = Fahrt(Teststrecken.runde())
+        rennen.engine.prepareForRideStart()
+        rennen.tick(null, aktiv = false)
+        val bisZumBerg = rennen.out.climb!!
+        assertEquals(ClimbView.Kind.TO_CLIMB, bisZumBerg.kind)
+        repeat(300) { rennen.tick(150.0, tempo = 8.0, umweg = 400.0, anfahrt = true) }
+        assertEquals(ProgressSource.ROUTE_PENDING, rennen.out.progress.source)
+        assertEquals(bisZumBerg.seconds!!.toDouble(), rennen.out.climb!!.seconds!!.toDouble(), 60.0)
+    }
+
+    @Test
+    fun `Einfahren am Start bringt weder Vorgabe noch Zeiten durcheinander`() {
+        fun nachStart(einfahren: Fahrt.() -> Unit): PacingEngine.TickOutput {
+            val f = Fahrt(Teststrecken.berg())
+            f.tick(null, aktiv = false)
+            f.engine.prepareForRideStart()
+            f.einfahren()
+            f.klettere(60, 240.0)
+            return f.out
+        }
+        // An der Startlinie eingerastet, dann durch den Ort gerollt: Die App zählt den Kilometer selbst weiter.
+        // Der Karoo meldet dabei mal einen Rückweg, mal einfach „am Ziel“, und erkennt die Route nach dem Start
+        // erst ein Stück hinter der Linie wieder.
+        fun Fahrt.durchDenOrt(umweg: Double?) {
+            repeat(5) { tick(100.0, tempo = 0.0) }
+            repeat(600) { tick(140.0, tempo = 8.0, umweg = umweg, amZiel = umweg == null, anfahrt = true) }
+            assertTrue("km ${out.progress.km}", out.progress.km > 4)
+            repeat(5) { tick(0.0, tempo = 0.0, umweg = umweg, amZiel = umweg == null) }
+            repeat(30) { tick(240.0, tempo = tempoBei(240.0), umweg = umweg, amZiel = umweg == null) }
+        }
+        val frisch = nachStart { klettere(30, 240.0) }
+        for (umweg in listOf(200.0, null)) {
+            val danach = nachStart { durchDenOrt(umweg) }
+            assertEquals("$umweg", frisch.progress.km, danach.progress.km, 0.001)
+            assertEquals("$umweg", frisch.targetWatts!!.toDouble(), danach.targetWatts!!.toDouble(), 2.0)
+            assertEquals("$umweg", frisch.live!!.secondsLeft!!, danach.live!!.secondsLeft!!, 0.01 * frisch.live!!.secondsLeft!!)
+            assertEquals("$umweg", frisch.climb!!.estimate!!, danach.climb!!.estimate!!, 0.01 * frisch.climb!!.estimate!!)
+        }
+    }
+
+    @Test
+    fun `GPS-Aussetzer am Berg bringt die Zeit nicht durcheinander`() {
+        val f = Fahrt(Teststrecken.berg())
+        f.engine.prepareForRideStart()
+        f.klettere(900, 235.0)
+        val vorher = f.out.climb!!
+        val zahlen = (1..90).map { f.tick(235.0, f.tempoBei(235.0), gps = false).climb!!.seconds!! }
+        assertTrue("zählt weiter herunter: $zahlen", zahlen.zipWithNext { a, b -> b <= a }.all { it })
+        f.klettere(60, 235.0)
+        val nachher = f.out.climb!!
+        assertEquals(vorher.estimate!! - 150, nachher.estimate!!, 40.0)
+        assertEquals(vorher.pace!!, nachher.pace!!, 0.015)
+        assertEquals(nachher.estimate!!, nachher.seconds!!.toDouble(), 40.0)
+    }
+
+    @Test
+    fun `Umleitung am Berg endet wieder bei der richtigen Zeit`() {
+        val f = Fahrt(Teststrecken.runde())
+        f.engine.prepareForRideStart()
+        val erster = f.strecke.climbs.first()
+        while (f.meter < erster.start + 2_000) f.tick(if (f.meter < erster.start) 170.0 else 215.0, tempo = if (f.meter < erster.start) 10.0 else 3.7)
+        repeat(300) { f.tick(200.0, tempo = 3.7, umweg = 120.0) }
+        assertEquals("die Kuppe bleibt in Sicht", ClimbView.Kind.TO_TOP, f.out.climb!!.kind)
+        f.fahre(120, 215.0, tempo = 3.7)
+        val danach = f.out.climb!!
+        assertEquals(erster.end - f.meter, danach.meters!!, 5.0)
+        assertEquals((erster.end - f.meter) / 3.7, danach.seconds!!.toDouble(), 0.10 * danach.seconds!!)
+        assertTrue("${danach.pace}", danach.pace!! in 0.9..1.1)
+    }
+
+    @Test
+    fun `Flache Umgehung lernt kein Tempo fuer den Berg`() {
+        val f = Fahrt(Teststrecken.runde())
+        f.engine.prepareForRideStart()
+        val erster = f.strecke.climbs.first()
+        while (f.meter < erster.start + 1_000) f.tick(200.0, tempo = f.tempoBei(200.0))
+        val vorher = f.out.climb!!
+        repeat(500) { f.tick(200.0, tempo = 8.0, umweg = 200.0) }
+        assertEquals("die Zeit läuft weiter", ProgressSource.ROUTE_ESTIMATED, f.out.progress.source)
+        assertTrue(f.out.climb!!.seconds!! < vorher.seconds!! - 300)
+        f.klettere(5, 200.0)
+        assertEquals(ProgressSource.ROUTE, f.out.progress.source)
+        assertEquals(vorher.pace!!, f.out.climb!!.pace!!, 0.005)
+        assertEquals(vorher.expected!!, f.out.climb!!.expected!!, 0.005)
+    }
+
+    @Test
+    fun `Haengt die Zielmeldung auf der Strecke, lernt die App weiter`() {
+        val f = Fahrt(Teststrecken.runde())
+        f.engine.prepareForRideStart()
+        val erster = f.strecke.climbs.first()
+        while (f.meter < erster.start + 1_000) f.tick(200.0, tempo = f.tempoBei(200.0))
+        val vorher = f.out.climb!!.pace!!
+        // Gegenwind, und der Karoo behauptet, man sei schon am Ziel. Anfangs könnte man auch abgebogen sein.
+        repeat(300) { f.tick(200.0, tempo = 0.85 * f.tempoBei(200.0), amZiel = true) }
+        assertTrue(f.out.progress.endReportRejected && f.out.progress.uncertain)
+        assertEquals(vorher, f.out.climb!!.pace!!, 0.001)
+        repeat(1_100) { f.tick(200.0, tempo = 0.85 * f.tempoBei(200.0), amZiel = true) }
+        assertTrue(f.out.progress.endReportRejected && !f.out.progress.uncertain)
+        assertTrue("Eichung ${f.out.climb!!.pace}", f.out.climb!!.pace!! in 1.07..1.15)
+    }
+
+    @Test
+    fun `Umgedreht am Berg aendert weder Schnitt noch Eichung`() {
+        val f = Fahrt(Teststrecken.berg())
+        f.engine.prepareForRideStart()
+        while (f.meter < 3_000) f.tick(230.0, tempo = f.tempoBei(230.0))
+        val vorher = f.out.climb!!
+        val restVorher = f.out.live!!.secondsLeft!!
+        // Wie am Gerät gemessen: 12 s lang „am Ziel“, dann ein Rückweg, nach dem Wenden noch 12 s lang.
+        repeat(92) { s ->
+            f.meter += if (s < 80) -9.0 else 4.0
+            f.tick(if (s < 80) 0.0 else 230.0, tempo = if (s < 80) 9.0 else 4.0, amZiel = s < 12, umweg = if (s < 12) null else 2_000.0, anfahrt = true)
+        }
+        f.klettere(5, 230.0)
+        assertEquals(ProgressSource.ROUTE, f.out.progress.source)
+        assertEquals(f.meter, f.out.progress.km * 1000, 1.0)
+        assertEquals(vorher.expected!!, f.out.climb!!.expected!!, 0.005)
+        assertEquals(vorher.pace!!, f.out.climb!!.pace!!, 0.005)
+        val nochmal = (f.meter.toInt() until 3_000).sumOf {
+            tafel.secondsPerMeter(f.out.targetWatts!! / 250.0, f.strecke.grades[f.strecke.cell(it.toDouble())])
+        }
+        assertEquals(restVorher + nochmal, f.out.live!!.secondsLeft!!, 15.0)
+    }
+
+    @Test
+    fun `Abseits der Route zaehlt die Zeit bis oben mit der Uhr weiter`() {
+        val f = Fahrt(Teststrecken.berg())
+        f.engine.prepareForRideStart()
+        while (f.meter < 8_000) f.tick(230.0, tempo = f.tempoBei(230.0))
+        val vorher = f.out.climb!!
+        assertTrue("nur in Schritten von 5 s sieht man es genau: ${vorher.seconds} s", vorher.fine)
+        // Die ersten 300 m steht der Kilometer fest, danach zählt ihn die App selbst weiter.
+        val zahlen = (1..100).map { f.tick(230.0, tempo = 4.0, umweg = 60.0).climb!!.seconds!! }
+        assertEquals("nach einer Minute", vorher.seconds!! - 60.0, zahlen[59].toDouble(), 8.0)
+        assertEquals("danach gilt der weitergezählte Kilometer", f.out.climb!!.estimate!!, zahlen.last().toDouble(), 10.0)
+        assertTrue(f.out.climb!!.meters!! < vorher.meters!! - 350)
+        assertTrue("$zahlen", zahlen.zipWithNext { a, b -> b <= a }.all { it })
+    }
+
+    @Test
+    fun `Ohne Route zaehlt in jedem Modus der Anstieg des Karoo`() {
+        for (modus in PacingMode.entries) {
+            val f = Fahrt(Teststrecken.runde(), modus = modus)
+            f.einstellungen = plan.copy(segments = plan.segments.map { it.copy(targetWatts = 205) })
+            f.engine.prepareForRideStart()
+            repeat(30) { f.tick(200.0, route = false) }
+            assertEquals("$modus", ClimbView.Kind.NO_ROUTE, f.out.climb!!.kind)
+            repeat(120) { s -> f.tick(200.0, tempo = 3.5, route = false, karooBerg = FreeClimb(1_500.0 - 3.5 * s, 105.0 - 0.245 * s)) }
+            val berg = f.out.climb!!
+            assertEquals("$modus", ClimbView.Kind.TO_TOP, berg.kind)
+            assertNull(berg.number)
+            assertEquals("$modus", (1_500 - 3.5 * 119) / 3.5, berg.seconds!!.toDouble(), 0.12 * berg.seconds!!)
+            f.tick(200.0, route = false)
+            assertEquals("$modus", ClimbView.Kind.NO_ROUTE, f.out.climb!!.kind)
+        }
+    }
+
+    @Test
+    fun `Neustart des Karoo mitten im Berg, auch mit festem Plan`() {
+        for (modus in listOf(PacingMode.PLAN, PacingMode.AUTO)) {
+            val (ohne, mit) = listOf(false, true).map { neustart ->
+                val f = Fahrt(Teststrecken.runde(), modus = modus)
+                f.engine.prepareForRideStart()
+                val erster = f.strecke.climbs.first()
+                while (f.meter < erster.start) f.tick(170.0, tempo = 10.0)
+                f.klettere(120, 225.0)
+                if (neustart) {
+                    val gesichert = RideSnapshotJson.fromJson(RideSnapshotJson.toJson(f.sichere()))!!
+                    f.engine = PacingEngine()
+                    f.engine.prepareForRideStart(gesichert, f.millis, WANDUHR + f.millis)
+                }
+                f.klettere(20, 225.0)
+                f.out.climb!!
+            }
+            assertEquals("$modus", 1, mit.number)
+            assertEquals("$modus", ohne.expected!!, mit.expected!!, 0.03)
+            // Der Weg während der Lücke zählt nicht als besonders schnell gefahren.
+            assertEquals("$modus", ohne.pace!!, mit.pace!!, 0.002)
+            assertEquals("$modus", ohne.estimate!!, mit.estimate!!, 0.03 * ohne.estimate!!)
+        }
     }
 
     companion object {

@@ -64,6 +64,13 @@ class Course(distances: DoubleArray, elevations: DoubleArray) {
     /** Abschnitt, in dem [meters] liegt. */
     fun cell(meters: Double): Int = (meters / cellLength).toInt().coerceIn(0, cells - 1)
 
+    /** Geglättete Höhe bei [meters]. */
+    fun heightAt(meters: Double): Double {
+        val i = cell(meters)
+        val share = ((meters - i * cellLength) / cellLength).coerceIn(0.0, 1.0)
+        return edges[i] + (edges[i + 1] - edges[i]) * share
+    }
+
     private fun resample(distances: DoubleArray, elevations: DoubleArray): DoubleArray {
         var k = 0
         return DoubleArray((length / FINE_STEP).toInt() + 2) { i ->

@@ -1,7 +1,7 @@
 # Rechengrundlagen
 
 Wie SegmentPacer rechnet, worauf die Formeln beruhen, wie sie geprüft wurden und wo ihre Grenzen
-liegen. Stand: Version 2.0. Zahlen in eckigen Klammern verweisen auf die [Quellen](#quellen).
+liegen. Stand: Version 2.1. Zahlen in eckigen Klammern verweisen auf die [Quellen](#quellen).
 
 ## Das Wichtigste vorab
 
@@ -111,6 +111,80 @@ grün. Die Vorgabe änderte sich nie um mehr als 8 W auf einmal.
 ### Zeit bis ins Ziel
 Sie ergibt sich aus Streckenprofil und eigenem Tempo, getrennt nach bergauf und Rest. Der Schnitt der
 bisherigen Fahrt taugt dafür nicht: Vor einem langen Anstieg wäre er viel zu schnell, danach zu langsam.
+Verglichen wird mit einem gedachten Fahrer, der deine Leistung tritt, geglättet auf 10 s. Bis Version 2.0 war
+es die nachlaufende Sauerstoffaufnahme. Sie beginnt beim Start aus dem Stand bei null, deshalb war die Zeit im
+Bergzeitfahren nach einer Minute um 8 % zu kurz und nach 20 Minuten noch um 3 %.
+
+Gelernt wird nur auf der Route, denn abseits gehört das Höhenprofil nicht zur Straße. Wer nach dem Einfahren
+wieder am Start steht, beginnt von vorn. Bis Version 2.0 zählte beides mit: Im Test war die Zeit im
+Bergzeitfahren nach zehn Minuten Rollen am Start um 31 % zu kurz und die Vorgabe um 4 W zu hoch.
+
+### Zeit bis oben
+Das Feld „Climb Time“ rechnet mit dem, was du wirklich trittst, und nicht mit der Vorgabe.
+
+1. **Weg:** Für jeden Abschnitt bis zur Kuppe folgt das Tempo aus erwarteter Leistung, Gewicht und Steigung.
+   Los geht es mit deinem aktuellen Tempo. Wer mit Schwung in den Berg fährt, ist die ersten Meter schneller:
+   `d(v²)/dx = 2/m · (P/v − m·g·(Steigung + 0,005) − k·v²)`.
+2. **Erwartete Leistung:** dein Schnitt seit dem Fuß, in dem Älteres immer weniger zählt (Zeitkonstante
+   180 s). Es zählen nur Sekunden über 2,5 % Steigung, sonst würde Rollen im Flachstück die Zeit verfälschen.
+   Der Startwert zählt wie zwei Minuten: im Zeitfahren die Vorgabe, im festen Plan dessen Zielwatt, sonst der
+   Schnitt aller bisherigen Berge dieser Fahrt und am ersten 80 % der CP.
+3. **Verteilung nach Steigung:** Flach tritt man leichter, steil fester. Jeder Abschnitt bekommt deshalb seinen
+   eigenen Anteil dieser Leistung, gemessen an eigenen Fahrten, dazwischen gleichmäßig gemittelt:
+
+   | Steigung | −3 % | 0,75 % | 2 % | 3,25 % | 5 % | 7 % | 9 % | ab 12 % |
+   |---|---|---|---|---|---|---|---|---|
+   | Anteil | 0,35 | 0,65 | 0,77 | 0,90 | 0,96 | 1,00 | 1,06 | 1,10 |
+
+   Er bezieht sich auf den Schnitt der Stücke über 2,5 % am selben Berg. Wer einer Vorgabe folgt, tritt
+   gleichmäßiger: In einem Bergzeitfahren war der Unterschied nur ein Drittel so groß. Im Zeitfahren und mit
+   festem Plan zählt er deshalb nur zu 35 %.
+4. **Eichung:** Ein gedachter Fahrer tritt dieselbe Leistung wie du, geglättet auf 10 s. Das Ergebnis wird mal
+   `(gefahrene Zeit + 900 s) / (seine Zeit + 900 s)` genommen, höchstens mal 1,4 und mindestens mal 0,7. Beide
+   Zeiten laufen über alle Berge der Fahrt weiter. Das fängt Gegenwind, Windschatten und ein falsches Gewicht
+   nach und nach ab. Ohne Leistungsmesser lernt sie schneller, mit 120 statt 900 s und Grenzen von 0,6 und 1,6.
+   Stand, Zurückrollen und Umleitungen zählen nicht mit. Wer bis auf die ersten 500 m des Bergs zurückrollt, hat
+   sich nur eingefahren: Davon lernt die Eichung nichts. Ein Berg, dessen Zeit außerhalb dieser Grenzen liegt,
+   zählt für die nächsten auch nicht, denn dann war es wohl eine andere Straße.
+5. **Anzeige:** Die Zahl zählt mit der Uhr herunter und zieht sich mit 10 s Zeitkonstante auf den gerechneten
+   Wert. Sie wechselt erst, wenn sie um mehr als 0,6 Schritte danebenliegt.
+
+**Ohne Route** liefert der Karoo Strecke und Höhenmeter bis oben. Gerechnet wird dann mit der mittleren
+Steigung. Wo der Berg beginnt, weiß die App nicht, deshalb zählt auch eine abgebrochene Auffahrt für die
+nächste. Bei Wiederholungen am selben Berg hilft das: Im Test lag die Zeit am Fuß 2 statt 21 % daneben. Nach
+lockerem Einfahren ist sie dafür zuerst viel zu lang, am Fuß um rund 50 % und nach fünf Minuten noch um 6 %.
+
+**Bis zum nächsten Berg** gilt die Zeit bis ins Ziel, abzüglich der Zeit ab dessen Fuß.
+
+**Neues Profil unterwegs:** Trägst du während der Fahrt eine andere CP oder ein anderes Gewicht ein, gilt alles
+Gelernte weiter, umgerechnet auf die neuen Werte. Getretene Watt und gefahrene Zeit bleiben ja dieselben. Bis
+Version 2.0 bezog sich das Tempo weiter auf das alte Profil: Mit 10 % anderer CP lag die Zeit bis ins Ziel
+danach bis zu 4 % daneben, und das über viele Kilometer. Die Reserve wird nicht rückwirkend neu berechnet. Weil
+im Zeitfahren die Vorgabe daran hängt, kann die Zeit bis ins Ziel dort noch etwas abweichen: Mit 20 % weniger CP
+waren es im Test 3 %.
+
+Abgestimmt und geprüft ist das an 64 Anstiegen aus 28 eigenen Fahrten, 2 bis 102 Minuten lang, vom lockeren
+Ausflug in der Gruppe bis zum Rennen. Verglichen wurde immer die Zahl, die im Feld stünde, mit der wirklich
+gefahrenen Zeit:
+
+| Rechenweg | typisch daneben | schlechteste 10 % | letzte 2 min | springt hoch je 10 min |
+|---|---|---|---|---|
+| Tempo der letzten 30 s | 16 % | ab 38 % | 12 s | 37-mal |
+| Leistung der letzten 30 s | 14 % | ab 45 % | 11 s | 38-mal |
+| **diese Rechnung** | **8 %** | **ab 15 %** | **7 s** | **0,2-mal** |
+| ohne Leistungsmesser | 8 % | ab 14 % | 7 s | unter 0,1-mal |
+| ohne Route | 9 % | ab 15 % | 7 s | 0,4-mal |
+
+Viel genauer geht es nicht. Selbst wenn die spätere Leistung schon bekannt wäre, blieben rund 6 %, denn bei
+gleicher Leistung ist man nicht jeden Tag gleich schnell. Am selben Hügel lag die gefahrene Zeit an acht Tagen
+zwischen 14 % unter und 5 % über der gerechneten. Wind erklärt davon nur einen kleinen Teil, geschätzt aus
+Leistung, Tempo und Fahrtrichtung. Je gleichmäßiger der Tritt, desto genauer: Im Bergzeitfahren waren es 3 %.
+
+Damit sich die Rechnung nicht selbst lobt, wurde die Verteilung nach Steigung für jede Fahrt noch einmal nur
+aus den anderen bestimmt. Das Ergebnis blieb bis auf 0,1 Prozentpunkte gleich. Ein persönlicher Tempofaktor
+fiel dabei durch: Er lag in den einen Fahrten bei 0,95 und in den anderen bei 1,00.
+
+Bis zum nächsten Berg liegt die Zeit 10 km vorher rund 5 % daneben und 1 km vorher rund 12 Sekunden.
 
 ---
 
@@ -165,6 +239,7 @@ Gerechnet wird, als würdest du jeder Meldung folgen. Was du wirklich trinkst, s
 | Ermüdung | Größenordnung aus Studien, die Formel ist eine eigene Zusammenfassung |
 | gleichmäßig am Berg, etwas mehr auf Steilstücken | Studien und eigene Simulation |
 | 10 % und 2 % im Zeitfahren, 95 % und 30 % im Rennen | Festlegung nach Simulationen mit echten Rennen |
+| Zeit bis oben | übliches Tempomodell [15], Verteilung, Glättung und Eichung an 64 eigenen Anstiegen abgestimmt |
 | Gramm je Stunde, große Schlucke, Koffein spät | Studien |
 | Verschieben der Meldungen nach dem laufenden Verbrauch | eigene Regel, dazu gibt es keine Studie |
 | letztes Gel 20, letztes Trinken 10 Minuten vor dem Ziel | Festlegung |
@@ -252,11 +327,22 @@ nur die Zeitschätzung: 4 kg Unterschied änderten in der Simulation nichts an d
   kostet auf 30 Minuten 5 bis 18 Sekunden. Ein starrer Plan führte im ersten Fall zu fünf Einbrüchen.
 - **Eigene Rennen.** Die üblichen Modelle erklärten einige gefahrene Rennen für unmöglich, die Reserve lag
   rechnerisch weit unter null. Mit dem Modell von oben gehen alle auf.
-- **Gegenproben.** Über 160 absichtlich eingebaute Fehler in App und Planer wurden alle von den Tests gefunden.
+- **Zeit bis oben.** Die Tabelle stammt aus dem Code der App, Sekunde für Sekunde mit den aufgezeichneten
+  Fahrten gefüttert. Die Nachrechnung in Python kommt auf dieselben Werte. Eine unabhängige Rechnung in
+  Hundertstelsekunden stimmt auf 1 % überein, wenn der Fahrer so tritt, wie es die Verteilung annimmt.
+- **Gegenproben.** Rund 300 absichtlich eingebaute Fehler in App und Planer wurden alle von den Tests gefunden.
 - **Am Gerät.** Simulierte Fahrten auf dem Karoo 3 mit springenden Einzelwerten, Umleitung, Sensorausfall
   und Neustart. Ein ganzes Bergzeitfahren, bei dem der Fahrer nur dem Zielfeld folgte, dauerte 33:12 Minuten
   statt der angekündigten 34 und endete mit 3,9 % Reserve statt der geplanten 2 %. Eine Rechnung dauert dort
   20 bis 40 ms.
+- **Zeit bis oben am Gerät.** Ein simuliertes Bergzeitfahren mit wechselnder Leistung dauerte 30,4 Minuten, am
+  Start zeigte das Feld 30. Mit der jetzigen Rechnung nachgespielt, lag es unterwegs typisch 3 % daneben, in den
+  letzten zwei Minuten 8 Sekunden. Nach oben ging die Zahl nur einmal, auf den letzten Metern von 5 auf
+  10 Sekunden. Ausfall des Leistungsmessers, Absturz der App und Neustart des Karoo störten sie nicht.
+- **Von Berg zu Berg am Gerät.** Im Profil standen 10 kg zu wenig. Am ersten Berg lernte die App deshalb eine um
+  3,6 % längere Zeit und begann den nächsten vom ersten Meter an damit, auch nach einem Absturz dazwischen.
+- **Grenze des Simulators.** Er kennt weder Wind noch Windschatten. Für draußen ist die Tabelle bei „Zeit bis
+  oben“ der bessere Maßstab.
 - **Fester Plan.** Eine Nachrechnung in Python lief über sechs echte Fahrten. Skiba 2015 stimmt auf weniger
   als 1 J überein. Die beiden Integralmodelle weichen um höchstens 1,2 % von W′ ab, weil die App `D`
   laufend mittelt, statt die ganze Fahrt rückwirkend neu zu rechnen.

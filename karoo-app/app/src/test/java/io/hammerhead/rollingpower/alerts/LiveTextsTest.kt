@@ -3,6 +3,7 @@ package io.hammerhead.rollingpower.alerts
 import io.hammerhead.rollingpower.R
 import io.hammerhead.rollingpower.live.Climb
 import io.hammerhead.rollingpower.live.ClimbPreview
+import io.hammerhead.rollingpower.live.ClimbView
 import io.hammerhead.rollingpower.live.FuelEvent
 import io.hammerhead.rollingpower.live.FuelSupply
 import io.hammerhead.rollingpower.live.LiveEvent
@@ -120,6 +121,78 @@ class LiveTextsTest {
         val t = texte(DistanceUnit.IMPERIAL)
         assertEquals("0,5 mi", t.distance(800.0))
         assertEquals("noch 28,0 mi", t.targetSubText(fahrt.copy(goalMeters = 45_000.0), true))
+    }
+
+    // ------------------------------------------------------------------
+    // Bergfeld
+    // ------------------------------------------------------------------
+
+    private val oben = ClimbView(
+        ClimbView.Kind.TO_TOP, seconds = 275, fine = true, number = 3, count = 4, meters = 1_230.0, gain = 84.3, grade = 0.0685
+    )
+    private val dazwischen = ClimbView(
+        ClimbView.Kind.TO_CLIMB, seconds = 480, number = 3, count = 4, meters = 3_410.0, length = 2_080.0, grade = 0.061
+    )
+
+    private fun LiveTexts.feld(climb: ClimbView) = Triple(climbHeader(climb), climbNumber(climb), climbSubText(climb))
+
+    @Test
+    fun `Bergfeld in jeder Lage`() {
+        val t = texte()
+        assertEquals(Triple("⚙ BIS OBEN 3/4", "4:35", "1,2 km · 84 Hm · 7 %"), t.feld(oben))
+        assertEquals(Triple("⚙ BERG 3/4 IN", "8 min", "in 3,4 km · 2,1 km mit 6 %"), t.feld(dazwischen))
+        val ziel = ClimbView(ClimbView.Kind.TO_FINISH, seconds = 1_080, meters = 12_300.0)
+        assertEquals(Triple("⚙ BIS INS ZIEL", "18 min", "noch 12,3 km"), t.feld(ziel))
+        assertEquals("ohne Route", "⚙ BIS OBEN", t.climbHeader(oben.copy(number = null, count = 0)))
+        assertEquals("nur ein Berg", "⚙ BIS OBEN", t.climbHeader(oben.copy(number = 1, count = 1)))
+        assertEquals("⚙ BERG IN", t.climbHeader(dazwischen.copy(number = 1, count = 1)))
+    }
+
+    @Test
+    fun `Bergfeld ohne Zahl nennt den Grund`() {
+        val t = texte()
+        fun mit(kind: ClimbView.Kind) = t.feld(ClimbView(kind))
+        assertEquals(Triple("⚙ BERGZEIT", "---", "Ohne Route erst am Berg"), mit(ClimbView.Kind.NO_ROUTE))
+        assertEquals(Triple("⚙ BERGZEIT", "---", "CP fehlt • Setup ⚙"), mit(ClimbView.Kind.NO_PROFILE))
+        assertEquals(Triple("⚙ BERGZEIT", "---", "Rechne …"), mit(ClimbView.Kind.COMPUTING))
+        assertEquals(Triple("⚙ BERGZEIT", "---", "Noch nicht auf der Route"), mit(ClimbView.Kind.NO_POSITION))
+        assertEquals(Triple("⚙ BERGZEIT", "---", "Im Ziel"), mit(ClimbView.Kind.FINISHED))
+    }
+
+    @Test
+    fun `Zahl im Bergfeld`() {
+        val t = texte()
+        fun zahl(seconds: Int, fine: Boolean) = t.climbNumber(oben.copy(seconds = seconds, fine = fine))
+        assertEquals("9:55", zahl(595, fine = true))
+        assertEquals("0:05", zahl(5, fine = true))
+        assertEquals("0:00", zahl(0, fine = true))
+        assertEquals("10 min", zahl(600, fine = false))
+        assertEquals("ganze Minuten bleiben ganze Minuten", "3 min", zahl(180, fine = false))
+        assertEquals("1:12 h", zahl(4_320, fine = false))
+        assertEquals("1:00 h", zahl(3_600, fine = false))
+    }
+
+    @Test
+    fun `Zeilen im Bergfeld passen auf ein halbes Feld`() {
+        for (t in listOf(texte(), texte(DistanceUnit.IMPERIAL))) {
+            val lang = listOf(
+                oben.copy(number = 11, count = 14, meters = 25_430.0, gain = 1_629.0, grade = 0.104),
+                oben.copy(meters = 9_940.0, gain = 1_020.0, grade = 0.12),
+                dazwischen.copy(number = 11, count = 14, meters = 104_300.0, length = 21_300.0, grade = 0.112),
+                dazwischen.copy(meters = 9_940.0, length = 14_300.0, grade = 0.112),
+                ClimbView(ClimbView.Kind.TO_FINISH, seconds = 1_080, meters = 145_600.0)
+            )
+            for (climb in lang) {
+                val (kopf, _, unten) = t.feld(climb)
+                assertTrue("${unten.length} Zeichen: $unten", unten.length <= 28)
+                // Im Testmodus kommt noch „ ●“ dazu.
+                assertTrue("${kopf.length} Zeichen: $kopf", kopf.length <= 16)
+            }
+        }
+        val t = texte()
+        assertEquals("25 km · 1629 Hm · 10 %", t.climbSubText(oben.copy(meters = 25_430.0, gain = 1_629.0, grade = 0.104)))
+        assertEquals("in 24 km · 12,1 km mit 6 %", t.climbSubText(dazwischen.copy(meters = 23_600.0, length = 12_100.0)))
+        assertEquals("350 m · 21 Hm · 6 %", t.climbSubText(oben.copy(meters = 361.0, gain = 21.4, grade = 0.0593)))
     }
 
     // ------------------------------------------------------------------

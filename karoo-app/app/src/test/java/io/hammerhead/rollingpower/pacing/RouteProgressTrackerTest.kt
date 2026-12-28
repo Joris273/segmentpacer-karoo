@@ -862,6 +862,72 @@ class RouteProgressTrackerTest {
     }
 
     @Test
+    fun `im Ziel neu geladen gilt die Route sofort wieder`() {
+        // Mit dem Bus hinunter, der Tacho steht: Die zweite Auffahrt beginnt trotzdem gleich unten.
+        val gone = NavSnapshot(false, null, null, null)
+        val tracker = RouteProgressTracker()
+        tracker.settleAt(100.0, ride = 100_000.0)
+        assertEquals(100.0, tracker.update(gone, 100_000.0, preferRoute = true).km, 1e-6)
+        val unten = tracker.ticks(onRoute(99_950.0), ride = 100_050.0)
+        assertEquals(ProgressSource.ROUTE, unten.source)
+        assertEquals(0.05, unten.km, 1e-6)
+
+        // Unterwegs neu geladen, muss sich ein Sprung weiter erst bestätigen.
+        val mitten = RouteProgressTracker()
+        mitten.settleAt(30.0, ride = 30_000.0)
+        mitten.update(gone, 30_000.0, preferRoute = true)
+        assertTrue(mitten.ticks(onRoute(40_000.0), ride = 30_050.0).source != ProgressSource.ROUTE)
+    }
+
+    @Test
+    fun `wieder am Start gilt eine falsche Zielmeldung nicht mehr`() {
+        // Am Gerät gesehen: einmal ganz gefahren, zurück zum Start, dort neben der Route gerollt. Der Karoo meldet
+        // „0 m bis zum Ziel“, und gefahren ist scheinbar genug.
+        val tracker = RouteProgressTracker()
+        tracker.settleAt(0.1, ride = 100.0)
+        tracker.settleAt(100.0, ride = 100_000.0)
+        tracker.ticks(offRoute(30_000.0, 2_000.0), ride = 150_000.0)
+        val start = tracker.ticks(onRoute(99_600.0), ride = 200_000.0)
+        assertEquals(ProgressSource.ROUTE, start.source)
+        assertEquals(0.4, start.km, 1e-6)
+
+        val falsch = tracker.ticks(onRoute(0.0), ride = 200_600.0, count = 10)
+        assertTrue(falsch.endReportRejected)
+        assertEquals(1.0, falsch.km, 1e-6)
+        assertTrue("vielleicht schon abseits", falsch.uncertain)
+        assertFalse("hängt nur", tracker.ticks(onRoute(0.0), ride = 201_100.0).uncertain)
+
+        // Nach der zweiten Auffahrt ist die Zielmeldung wieder echt.
+        tracker.settleAt(99.9, ride = 299_900.0)
+        assertEquals(100.0, tracker.ticks(onRoute(0.0), ride = 300_000.0).km, 1e-6)
+    }
+
+    @Test
+    fun `nach einer Abkuerzung gilt eine falsche Zielmeldung nicht`() {
+        // Von km 20 auf direktem Weg zu km 92: Gefahren sind erst 30 km, das Ziel kann noch nicht erreicht sein.
+        val tracker = RouteProgressTracker()
+        tracker.settleAt(20.0, ride = 20_000.0)
+        tracker.ticks(offRoute(40_000.0, 500.0), ride = 25_000.0)
+        assertEquals(92.0, tracker.ticks(onRoute(8_000.0), ride = 30_000.0).km, 1e-6)
+        val falsch = tracker.ticks(onRoute(0.0), ride = 30_300.0)
+        assertTrue(falsch.endReportRejected)
+        assertEquals(92.3, falsch.km, 1e-6)
+    }
+
+    @Test
+    fun `nach dem Wiedereinstieg am Start zaehlen die ersten Meter als gefahren`() {
+        // Kurzer Berg, 3 km. Der Karoo kennt die Route erst 450 m hinter dem Start wieder. Oben fällt die Ortung aus,
+        // der nächste Wert ist das Ziel.
+        fun rest(meter: Double) = NavSnapshot(true, 3_000.0, null, meter)
+        val tracker = RouteProgressTracker()
+        tracker.ticks(rest(2_550.0), ride = 10_450.0)
+        tracker.ticks(rest(500.0), ride = 12_500.0)
+        val ziel = tracker.ticks(rest(0.0), ride = 12_960.0)
+        assertEquals(ProgressSource.ROUTE, ziel.source)
+        assertEquals(3.0, ziel.km, 1e-6)
+    }
+
+    @Test
     fun `die Schaetzung endet am Routenende`() {
         val tracker = RouteProgressTracker()
         tracker.settleAt(99.0, ride = 99_000.0)
